@@ -12,7 +12,27 @@
   const $ = (sel) => document.querySelector(sel);
   const fmtCNY = (n) => '¥' + Number(n || 0).toLocaleString('zh-CN', { maximumFractionDigits: 2 });
   const fmtInt = (n) => Number(n || 0).toLocaleString('zh-CN');
-  const todayISO = () => new Date().toISOString().slice(0, 10);
+
+  // ---------- Toast · 轻量错误/成功反馈 ----------
+  const toastRoot = document.createElement('div');
+  toastRoot.className = 'toast-root';
+  toastRoot.setAttribute('aria-live', 'polite');
+  document.body.appendChild(toastRoot);
+  function showToast(msg, type = 'error') {
+    const el = document.createElement('div');
+    el.className = `toast toast--${type}`;
+    el.textContent = msg;
+    toastRoot.appendChild(el);
+    requestAnimationFrame(() => el.classList.add('is-visible'));
+    setTimeout(() => {
+      el.classList.remove('is-visible');
+      setTimeout(() => el.remove(), 260);
+    }, 3800);
+  }
+  const todayISO = () => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+  };
 
   // ---------- API client ----------
   const api = {
@@ -67,7 +87,6 @@
     assetAmount: $('#asset-amount'),
     incomeDays: $('#income-days'),
     netSaving: $('#net-saving'),
-    avgDisplay: $('#avg-display'),
 
     segBtns: document.querySelectorAll('.seg__btn'),
     txAmount: $('#tx-amount'),
@@ -85,11 +104,14 @@
     txCount: $('#tx-count'),
 
     legendOverflow: $('#legend-overflow'),
+    milestoneStrip: $('#milestone-strip'),
     stageFooter: $('#stage-footer-text'),
     freedomBanner: $('#freedom-banner'),
 
     canvas: $('#grid'),
     starfield: $('#starfield'),
+    btnSkip: $('#btn-skip'),
+
   };
 
   // ---------- 引擎 ----------
@@ -291,6 +313,7 @@
     els.netSaving.textContent = fmtCNY(Math.max(0, (s.total_income || 0) - (s.total_expense || 0)));
 
     els.legendOverflow.hidden = !s.overflow;
+    renderMilestones();
   }
 
   function renderStats() {
@@ -338,8 +361,30 @@
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   })[c]);
 
+  function renderMilestones() {
+    const s = state.stats;
+    const future = s.future_cells || 0;
+    const lit = s.lit_count || 0;
+    const strip = els.milestoneStrip;
+    if (!strip) return;
+    if (!future || future < 20) { strip.innerHTML = ''; return; }
+
+    const pcts = [10, 25, 50, 75, 100];
+    strip.innerHTML = pcts.map(p => {
+      const threshold = Math.floor(future * p / 100);
+      const reached = lit >= threshold;
+      const daysLeft = Math.max(0, threshold - lit);
+      return `<div class="milestone-item ${reached ? 'is-reached' : ''}" title="${reached ? '已达成' : `还差 ${fmtInt(daysLeft)} 天`}">
+        <span class="milestone-dot"></span>
+        <span class="milestone-label">${p}%</span>
+        <span class="milestone-days">${reached ? '✓' : fmtInt(daysLeft)}</span>
+      </div>`;
+    }).join('');
+  }
+
   function renderAll() {
     renderProgress();
+    renderMilestones();
     renderStats();
     renderTxList();
   }
@@ -355,6 +400,11 @@
     grid.setData(state.stats);
     renderAll();
     if (!state.settings) showOverlay();
+    // 已达成财富自由 → 直接进入星辰模式（无过渡）
+    const future = state.stats?.future_cells || 0;
+    if (future > 0 && (state.stats?.lit_count || 0) >= future) {
+      grid.enterStarMode(true);
+    }
   }
 
   function showOverlay() {
@@ -405,6 +455,9 @@
       grid.setData(state.stats);
       renderAll();
       hideOverlay();
+    } catch (e) {
+      console.error(e);
+      showToast('设置保存失败，请重试');
     } finally { state.busy = false; }
   });
 
@@ -442,10 +495,11 @@
         note: els.txNote.value.trim(),
         occurred_on: txDP.value || todayISO(),
       });
-      state.transactions.unshift(res.transaction);
+      state.transactions.push(res.transaction);
+      state.transactions.sort((a, b) => b.occurred_on.localeCompare(a.occurred_on) || b.id - a.id);
       state.transactions = state.transactions.slice(0, 50);
       state.stats = res.stats;
-      renderStats(); renderTxList();
+      renderStats(); renderProgress(); renderTxList();
       // 清表单
       els.txAmount.value = '';
       els.txNote.value = '';
@@ -456,9 +510,11 @@
       renderProgress();
     } catch (e) {
       console.error(e);
+      showToast('交易提交失败，请检查网络或稍后重试');
     } finally {
       state.busy = false;
       els.btnSubmit.disabled = false;
+      els.btnSkip.hidden = true;
     }
   }
 
@@ -470,42 +526,303 @@
       const res = await api.delTx(id);
       state.transactions = state.transactions.filter(t => t.id !== id);
       state.stats = res.stats;
-      renderStats(); renderTxList();
+      renderStats(); renderProgress(); renderTxList();
       await playAnimation(res);
       grid.setData(state.stats);
       renderProgress();
     } catch (e) {
       console.error(e);
+      showToast('删除失败，请重试');
     } finally {
       state.busy = false;
+      els.btnSkip.hidden = true;
     }
   }
 
-  /** 根据后端返回 lit_before/lit_after/animation 编排 grid 动画 */
+  // 跳过按钮
+  els.btnSkip.addEventListener('click', () => { grid.skip(); });
+
+  /** 根据后端返回 lit_count_before/lit_count_after/animation 编排 grid 动画 */
   async function playAnimation(res) {
-    const before = res.lit_before ?? 0;
-    const after  = res.lit_after  ?? 0;
-    if (after > before) {
-      await grid.lightUp(before, after);
-    } else if (after < before) {
-      await grid.extinguish(after, before);
-    }
-    // 达成财富自由（最后一格被点亮 · 首次跨越 future_cells）
-    const future = state.stats.future_cells || 0;
-    if (future > 0 && after >= future && before < future) {
-      await celebrateFreedom();
+    const before = res.lit_count_before ?? 0;
+    const after  = res.lit_count_after  ?? 0;
+    els.btnSkip.hidden = false;
+    try {
+      if (after > before) {
+        await grid.lightUp(before, after);
+      } else if (after < before) {
+        await grid.extinguish(after, before);
+      }
+      // 达成财富自由（最后一格被点亮 · 首次跨越 future_cells）
+      const future = state.stats.future_cells || 0;
+      if (future > 0 && after >= future && before < future) {
+        await celebrateFreedom();
+      }
+    } finally {
+      els.btnSkip.hidden = true;
     }
   }
 
   async function celebrateFreedom() {
-    // 暂停 grid 渲染 · 让 banner CSS 独享主线程 & GPU
     grid.pause();
     els.freedomBanner.hidden = false;
     if (audio && audio.celebrateChord) audio.celebrateChord();
-    await new Promise(r => setTimeout(r, 6500));
+    await new Promise(r => setTimeout(r, 5100));
     els.freedomBanner.hidden = true;
-    grid.resume();
+    // 烟花结束 → 进入星辰化过渡
+    grid.enterStarMode(false);
   }
+
+  // ============================================
+  // 拖拽调整宽度
+  // ============================================
+  const WIDTH_KEY = 'ledger-width';
+  const W_MIN = 240;
+  const W_MAX = 600;
+  const W_DEFAULT = 360;
+  const layoutEl = document.querySelector('.layout');
+  const ledgerEl = document.querySelector('.ledger');
+
+  function setWidth(w) {
+    layoutEl.style.setProperty('--ledger-w', Math.round(w) + 'px');
+  }
+
+  const resizeHandle = ledgerEl.querySelector('.ledger__resize');
+  let dragging = false;
+  let dragStartX = 0;
+  let dragStartW = 0;
+
+  resizeHandle.addEventListener('mousedown', (e) => {
+    dragging = true;
+    dragStartX = e.clientX;
+    dragStartW = parseInt(getComputedStyle(layoutEl).getPropertyValue('--ledger-w')) || W_DEFAULT;
+    layoutEl.classList.add('is-dragging');
+    e.preventDefault();
+  });
+
+  document.addEventListener('mousemove', (e) => {
+    if (!dragging) return;
+    const delta = e.clientX - dragStartX;
+    const newW = Math.max(W_MIN, Math.min(W_MAX, dragStartW + delta));
+    setWidth(newW);
+  });
+
+  document.addEventListener('mouseup', () => {
+    if (!dragging) return;
+    dragging = false;
+    layoutEl.classList.remove('is-dragging');
+    const currentW = parseInt(getComputedStyle(layoutEl).getPropertyValue('--ledger-w')) || W_DEFAULT;
+    localStorage.setItem(WIDTH_KEY, String(currentW));
+  });
+
+  // 恢复上次保存的宽度
+  const savedWidth = localStorage.getItem(WIDTH_KEY);
+  if (savedWidth) {
+    const w = parseInt(savedWidth);
+    if (w >= W_MIN && w <= W_MAX) setWidth(w);
+  }
+
+  // ============================================
+  // 账本管理
+  // ============================================
+  const LEDGER_PER_PAGE = 30;
+  const ledger = { open: false, page: 1, all: [], editing: null, from: '', to: '' };
+
+  const ledgerEls = {
+    overlay: $('#ledger-overlay'), close: $('#ledger-close'), clear: $('#ledger-filter-clear'),
+    list: $('#ledger-list'), empty: $('#ledger-empty'), info: $('#ledger-info'),
+    page: $('#ledger-page'), prev: $('#ledger-prev'), next: $('#ledger-next'),
+  };
+
+  // 实例化日期选择器（复用 DatePicker 自动初始化）
+  const fromDP = datePickers.get('ledger-from');
+  const toDP = datePickers.get('ledger-to');
+
+  // PUT 封装
+  api.editTx = (id, body) => put(`${API}/transactions/${id}`, body);
+  async function put(url, body) {
+    const r = await fetch(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
+    return r.json();
+  }
+
+  function openLedger() {
+    ledger.open = true; ledger.page = 1; ledger.editing = null;
+    ledgerEls.overlay.hidden = false;
+    loadLedgerData();
+  }
+  function closeLedger() {
+    ledger.open = false; ledgerEls.overlay.hidden = true; ledger.editing = null;
+  }
+
+  async function loadLedgerData() {
+    const data = await fetch(`${API}/transactions?limit=1000`).then(r => r.json());
+    ledger.all = data.transactions;
+    renderLedger();
+  }
+
+  function ledgerFiltered() {
+    let items = ledger.all;
+    if (ledger.from) items = items.filter(t => t.occurred_on >= ledger.from);
+    if (ledger.to) items = items.filter(t => t.occurred_on <= ledger.to);
+    return items;
+  }
+  function ledgerPaged() {
+    const items = ledgerFiltered();
+    const start = (ledger.page - 1) * LEDGER_PER_PAGE;
+    return items.slice(start, start + LEDGER_PER_PAGE);
+  }
+  function ledgerTotalPages() {
+    return Math.max(1, Math.ceil(ledgerFiltered().length / LEDGER_PER_PAGE));
+  }
+
+  function renderLedger() {
+    const items = ledgerPaged();
+    const total = ledgerFiltered().length;
+    const totalPages = ledgerTotalPages();
+    ledgerEls.list.innerHTML = '';
+    if (items.length === 0) {
+      ledgerEls.empty.hidden = false; ledgerEls.list.hidden = true;
+    } else {
+      ledgerEls.empty.hidden = true; ledgerEls.list.hidden = false;
+      const frag = document.createDocumentFragment();
+      for (const t of items) frag.appendChild(createLedgerItem(t));
+      ledgerEls.list.appendChild(frag);
+    }
+    ledgerEls.info.textContent = `共 ${total} 笔`;
+    ledgerEls.page.textContent = `${ledger.page} / ${totalPages}`;
+    ledgerEls.prev.disabled = ledger.page <= 1;
+    ledgerEls.next.disabled = ledger.page >= totalPages;
+  }
+
+  function createLedgerItem(t) {
+    const li = document.createElement('li');
+    li.className = `ledger-item ledger-item--${t.type}`;
+    li.dataset.id = t.id;
+
+    if (ledger.editing === t.id) {
+      li.classList.add('ledger-item--edit');
+      li.innerHTML = `
+        <div class="ledger-edit__row">
+          <div class="seg" role="tablist">
+            <button class="seg__btn ${t.type==='income'?'is-active':''}" data-type="income" role="tab">收入</button>
+            <button class="seg__btn ${t.type==='expense'?'is-active':''}" data-type="expense" role="tab">支出</button>
+          </div>
+          <div class="field">
+            <span class="field__label">日期</span>
+            <div class="date-input" data-picker>
+              <input type="hidden" class="ledger-edit-date">
+              <button type="button" class="date-input__trigger">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+                <span class="date-input__value">选择日期</span>
+              </button>
+              <div class="date-popover" hidden role="dialog">
+                <header class="date-popover__head">
+                  <button type="button" class="date-popover__nav" data-nav="prev-year">«</button>
+                  <button type="button" class="date-popover__nav" data-nav="prev"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></button>
+                  <span class="date-popover__title"></span>
+                  <button type="button" class="date-popover__nav" data-nav="next"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg></button>
+                  <button type="button" class="date-popover__nav" data-nav="next-year">»</button>
+                </header>
+                <div class="date-popover__weekdays"><span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span></div>
+                <div class="date-popover__grid"></div>
+                <footer class="date-popover__foot">
+                  <button type="button" class="date-popover__btn" data-action="today">今天</button>
+                  <button type="button" class="date-popover__btn" data-action="clear">清除</button>
+                </footer>
+              </div>
+            </div>
+          </div>
+          <label class="field">
+            <span class="field__label">金额</span>
+            <input type="number" class="ledger-edit-amount" value="${t.amount}" min="0" step="0.01">
+          </label>
+          <label class="field">
+            <span class="field__label">备注</span>
+            <input type="text" class="ledger-edit-note" value="${escapeHtml(t.note)}" maxlength="40">
+          </label>
+        </div>
+        <div class="ledger-edit__foot">
+          <button class="btn btn--ghost btn--sm ledger-edit-cancel">取消</button>
+          <button class="btn btn--primary btn--sm ledger-edit-save"><span class="btn__text">保存</span></button>
+        </div>
+      `;
+      const editDP = new DatePicker(li.querySelector('.date-input'));
+      editDP.setValue(t.occurred_on);
+      li._editDP = editDP; li._type = t.type;
+      const segBtns = li.querySelectorAll('.seg__btn');
+      segBtns.forEach(b => b.addEventListener('click', () => {
+        segBtns.forEach(x => x.classList.toggle('is-active', x === b));
+        li._type = b.dataset.type;
+      }));
+      li.querySelector('.ledger-edit-cancel').addEventListener('click', () => { ledger.editing = null; renderLedger(); });
+      li.querySelector('.ledger-edit-save').addEventListener('click', () => onSaveEdit(t.id, li));
+    } else {
+      li.innerHTML = `
+        <span class="ledger-item__bar"></span>
+        <div class="ledger-item__date">${t.occurred_on}</div>
+        <div class="ledger-item__note">${escapeHtml(t.note) || (t.type==='income'?'收入':'支出')}</div>
+        <div class="ledger-item__amount">${t.type==='income'?'+':'−'}${fmtCNY(t.amount)}</div>
+        <div class="ledger-item__actions">
+          <button class="ledger-item__btn ledger-item__btn--edit" title="编辑">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+          </button>
+          <button class="ledger-item__btn ledger-item__btn--del" title="删除">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+          </button>
+        </div>
+      `;
+      li.querySelector('.ledger-item__btn--edit').addEventListener('click', () => { ledger.editing = t.id; renderLedger(); });
+      li.querySelector('.ledger-item__btn--del').addEventListener('click', () => onLedgerDelete(t.id));
+    }
+    return li;
+  }
+
+  async function onSaveEdit(id, li) {
+    if (state.busy) return;
+    const amount = parseFloat(li.querySelector('.ledger-edit-amount').value);
+    if (!(amount > 0)) { li.querySelector('.ledger-edit-amount').focus(); return; }
+    const note = li.querySelector('.ledger-edit-note').value.trim();
+    const occurred_on = li._editDP.value;
+    const type = li._type;
+    state.busy = true;
+    try {
+      const res = await api.editTx(id, { type, amount, note, occurred_on });
+      const idx = ledger.all.findIndex(t => t.id === id);
+      if (idx >= 0) ledger.all[idx] = res.transaction;
+      state.stats = res.stats;
+      state.transactions = state.transactions.map(t => t.id === id ? res.transaction : t);
+      renderStats(); renderProgress(); renderTxList();
+      grid.setData(state.stats); renderProgress();
+      ledger.editing = null; renderLedger();
+    } finally { state.busy = false; }
+  }
+
+  async function onLedgerDelete(id) {
+    if (state.busy) return;
+    state.busy = true;
+    try {
+      const res = await api.delTx(id);
+      ledger.all = ledger.all.filter(t => t.id !== id);
+      state.stats = res.stats;
+      state.transactions = state.transactions.filter(t => t.id !== id);
+      renderStats(); renderProgress(); renderTxList();
+      grid.setData(state.stats); renderProgress();
+      renderLedger();
+    } finally { state.busy = false; }
+  }
+
+  $('#btn-ledger').addEventListener('click', openLedger);
+  ledgerEls.close.addEventListener('click', closeLedger);
+  ledgerEls.prev.addEventListener('click', () => { if (ledger.page > 1) { ledger.page--; renderLedger(); } });
+  ledgerEls.next.addEventListener('click', () => { if (ledger.page < ledgerTotalPages()) { ledger.page++; renderLedger(); } });
+  ledgerEls.clear.addEventListener('click', () => {
+    ledger.from = ''; ledger.to = '';
+    if (fromDP) fromDP.setValue(''); if (toDP) toDP.setValue('');
+    ledger.page = 1; renderLedger();
+  });
+  if (fromDP) fromDP.root.addEventListener('change', () => { ledger.from = fromDP.value; ledger.page = 1; renderLedger(); });
+  if (toDP) toDP.root.addEventListener('change', () => { ledger.to = toDP.value; ledger.page = 1; renderLedger(); });
 
   // ============================================
   // 启动

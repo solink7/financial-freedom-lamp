@@ -20,6 +20,7 @@
 
     <!-- 左 1/3 账本面板 -->
     <aside class="ledger" aria-label="账本面板">
+      <div class="ledger__resize" aria-hidden="true"></div>
       <header class="brand">
         <span class="brand__mark" aria-hidden="true">
           <svg viewBox="0 0 24 24" width="22" height="22"><circle cx="12" cy="12" r="4.5" fill="#ffd166"/><circle cx="12" cy="12" r="8" fill="none" stroke="#ffd166" stroke-opacity=".35" stroke-width="1.2"/></svg>
@@ -52,6 +53,8 @@
           <span class="dual-bar__asset"  id="bar-asset"></span>
           <span class="dual-bar__income" id="bar-income"></span>
         </div>
+
+        <div class="milestone-strip" id="milestone-strip" aria-label="里程碑"></div>
 
         <div class="breakdown">
           <div class="breakdown__row breakdown__row--asset" id="row-asset" hidden>
@@ -139,7 +142,12 @@
       <section class="tx-list" aria-label="最近交易">
         <div class="tx-list__head">
           <h2>最近交易</h2>
-          <span class="tx-list__count" id="tx-count">0</span>
+          <div class="tx-list__head-right">
+            <span class="tx-list__count" id="tx-count">0</span>
+            <button class="icon-btn icon-btn--sm" id="btn-ledger" title="账本管理" aria-label="账本管理">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></svg>
+            </button>
+          </div>
         </div>
         <ul class="tx-list__items" id="tx-items" role="list"></ul>
         <div class="tx-list__empty" id="tx-empty">
@@ -161,10 +169,15 @@
           <span class="legend-item"><i class="legend-swatch legend-swatch--lit"></i>已点亮</span>
           <span class="legend-item"><i class="legend-swatch legend-swatch--unlit"></i>未点亮</span>
           <span class="legend-item" id="legend-overflow" hidden><i class="legend-swatch legend-swatch--over"></i>超额</span>
+          <span class="legend-item"><i class="legend-swatch legend-swatch--milestone"></i>里程碑</span>
         </div>
       </div>
       <div class="stage__canvas-wrap">
         <canvas id="grid" aria-label="人生方格 Canvas"></canvas>
+        <button class="skip-btn" id="btn-skip" hidden>
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 4l8 8-8 8"/><path d="M4 4l8 8-8 8"/></svg>
+          跳过
+        </button>
         <div class="stage__hint" id="stage-hint">每一格代表你生命中的一天</div>
       </div>
       <div class="stage__footer">
@@ -258,6 +271,87 @@
       <footer class="modal__foot">
         <button class="btn btn--ghost" id="cfg-cancel">取消</button>
         <button class="btn btn--primary" id="cfg-save"><span class="btn__text">开始</span></button>
+      </footer>
+    </div>
+  </div>
+
+  <!-- 账本管理面板 -->
+  <div class="overlay" id="ledger-overlay" hidden>
+    <div class="modal modal--wide" role="dialog" aria-modal="true" aria-labelledby="ledger-title">
+      <header class="modal__head modal__head--row">
+        <h2 id="ledger-title">账本管理</h2>
+        <button class="icon-btn" id="ledger-close" title="关闭" aria-label="关闭">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </header>
+      <div class="ledger-filter">
+        <div class="ledger-filter__row">
+          <label class="field field--inline">
+            <span class="field__label">起始</span>
+            <div class="date-input is-empty" data-picker>
+              <input type="hidden" id="ledger-from">
+              <button type="button" class="date-input__trigger" aria-haspopup="dialog">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+                <span class="date-input__value" data-placeholder="起始日期">起始日期</span>
+              </button>
+              <div class="date-popover" hidden role="dialog" aria-label="起始日期">
+                <header class="date-popover__head">
+                  <button type="button" class="date-popover__nav" data-nav="prev-year">«</button>
+                  <button type="button" class="date-popover__nav" data-nav="prev"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></button>
+                  <span class="date-popover__title"></span>
+                  <button type="button" class="date-popover__nav" data-nav="next"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg></button>
+                  <button type="button" class="date-popover__nav" data-nav="next-year">»</button>
+                </header>
+                <div class="date-popover__weekdays"><span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span></div>
+                <div class="date-popover__grid"></div>
+                <footer class="date-popover__foot">
+                  <button type="button" class="date-popover__btn" data-action="today">今天</button>
+                  <button type="button" class="date-popover__btn" data-action="clear">清除</button>
+                </footer>
+              </div>
+            </div>
+          </label>
+          <label class="field field--inline">
+            <span class="field__label">截止</span>
+            <div class="date-input is-empty" data-picker>
+              <input type="hidden" id="ledger-to">
+              <button type="button" class="date-input__trigger" aria-haspopup="dialog">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+                <span class="date-input__value" data-placeholder="截止日期">截止日期</span>
+              </button>
+              <div class="date-popover" hidden role="dialog" aria-label="截止日期">
+                <header class="date-popover__head">
+                  <button type="button" class="date-popover__nav" data-nav="prev-year">«</button>
+                  <button type="button" class="date-popover__nav" data-nav="prev"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></button>
+                  <span class="date-popover__title"></span>
+                  <button type="button" class="date-popover__nav" data-nav="next"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg></button>
+                  <button type="button" class="date-popover__nav" data-nav="next-year">»</button>
+                </header>
+                <div class="date-popover__weekdays"><span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span></div>
+                <div class="date-popover__grid"></div>
+                <footer class="date-popover__foot">
+                  <button type="button" class="date-popover__btn" data-action="today">今天</button>
+                  <button type="button" class="date-popover__btn" data-action="clear">清除</button>
+                </footer>
+              </div>
+            </div>
+          </label>
+          <button class="btn btn--ghost btn--sm" id="ledger-filter-clear">清除筛选</button>
+        </div>
+      </div>
+      <div class="ledger-body">
+        <ul class="ledger-list" id="ledger-list" role="list"></ul>
+        <div class="ledger-empty" id="ledger-empty" hidden>
+          <p>该时间范围内没有交易</p>
+        </div>
+      </div>
+      <footer class="ledger-foot">
+        <span class="ledger-foot__info" id="ledger-info">共 0 笔</span>
+        <div class="ledger-foot__pager">
+          <button class="btn btn--ghost btn--sm" id="ledger-prev">上一页</button>
+          <span class="ledger-foot__page" id="ledger-page">1 / 1</span>
+          <button class="btn btn--ghost btn--sm" id="ledger-next">下一页</button>
+        </div>
       </footer>
     </div>
   </div>

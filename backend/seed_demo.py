@@ -28,11 +28,11 @@ INCOME_NOTES_BIG = ["项目尾款", "课程发布", "联名合作", "客户预�
 
 
 def main():
-    random.seed(42)
-
     # 强制走 main.py 的 init_db,保证 schema 同步
     sys.path.insert(0, str(ROOT / "backend"))
     import main as backend_main  # noqa: F401  side-effect: init_db()
+
+    random.seed(42)
 
     conn = sqlite3.connect(DB)
     conn.row_factory = sqlite3.Row

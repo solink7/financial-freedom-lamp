@@ -91,7 +91,7 @@ def compute_stats(conn) -> dict:
     first_record = date.fromisoformat(first_str) if first_str else None
     last_record = date.fromisoformat(last_str) if last_str else None
     if first_record and last_record:
-        # 记账天数：从第一笔到最后一笔（含未来记账日），全跨度
+        # 记账天数：从第一笔到最后一笔（含首尾），未来交易也会扩展平均区间
         tracking_days = max((last_record - first_record).days + 1, 1)
     else:
         tracking_days = 0
@@ -113,10 +113,16 @@ def compute_stats(conn) -> dict:
         avg = avg_override
 
     # 资产带来的自由 + 收入净储蓄带来的自由 · 两段
-    asset_freedom = floor(initial_assets / avg) if (avg > 0 and use_assets and initial_assets > 0) else 0
     net_savings = totals["income"] - totals["expense"]
-    income_freedom = floor(net_savings / avg) if (avg > 0 and net_savings > 0) else 0
-    freedom_days_bought = asset_freedom + income_freedom
+    asset_freedom = floor(initial_assets / avg) if (avg > 0 and use_assets and initial_assets > 0) else 0
+    if avg > 0 and net_savings > 0:
+        income_freedom = floor(net_savings / avg)
+    elif avg > 0 and net_savings < 0 and use_assets:
+        # 净亏损侵蚀资产带来的自由
+        income_freedom = floor(net_savings / avg)  # 负值
+    else:
+        income_freedom = 0
+    freedom_days_bought = max(0, asset_freedom + income_freedom)
 
     future_cells = 0
     past_cells = 0
@@ -214,7 +220,10 @@ def get_state():
 
 @app.post("/api/settings")
 def set_settings(body: SettingsIn):
-    date.fromisoformat(body.birth_date)  # validate
+    try:
+        date.fromisoformat(body.birth_date)
+    except ValueError:
+        raise HTTPException(422, "invalid birth_date, expected YYYY-MM-DD")
     now = datetime.now().isoformat()
     with db() as conn:
         conn.execute(
@@ -241,7 +250,10 @@ def add_transaction(body: TransactionIn):
     with db() as conn:
         before = compute_stats(conn)
         when = body.occurred_on or date.today().isoformat()
-        date.fromisoformat(when)
+        try:
+            date.fromisoformat(when)
+        except ValueError:
+            raise HTTPException(422, "invalid occurred_on, expected YYYY-MM-DD")
         cur = conn.execute(
             """INSERT INTO transactions (occurred_on, type, amount, note, created_at)
                VALUES (?, ?, ?, ?, ?)""",
@@ -255,8 +267,37 @@ def add_transaction(body: TransactionIn):
         return {
             "transaction": tx,
             "stats": after,
-            "lit_before": before["lit_count"],
-            "lit_after": after["lit_count"],
+            "lit_count_before": before["lit_count"],
+            "lit_count_after": after["lit_count"],
+            "delta": delta,
+            "animation": animation,
+        }
+
+
+@app.put("/api/transactions/{tx_id}")
+def update_transaction(tx_id: int, body: TransactionIn):
+    with db() as conn:
+        if not conn.execute("SELECT 1 FROM transactions WHERE id = ?", (tx_id,)).fetchone():
+            raise HTTPException(404, "transaction not found")
+        before = compute_stats(conn)
+        when = body.occurred_on or date.today().isoformat()
+        try:
+            date.fromisoformat(when)
+        except ValueError:
+            raise HTTPException(422, "invalid occurred_on, expected YYYY-MM-DD")
+        conn.execute(
+            "UPDATE transactions SET occurred_on = ?, type = ?, amount = ?, note = ? WHERE id = ?",
+            (when, body.type, body.amount, body.note, tx_id),
+        )
+        after = compute_stats(conn)
+        delta = after["lit_count"] - before["lit_count"]
+        animation = "light_up" if delta > 0 else ("extinguish" if delta < 0 else "none")
+        tx = dict(conn.execute("SELECT * FROM transactions WHERE id = ?", (tx_id,)).fetchone())
+        return {
+            "transaction": tx,
+            "stats": after,
+            "lit_count_before": before["lit_count"],
+            "lit_count_after": after["lit_count"],
             "delta": delta,
             "animation": animation,
         }
@@ -275,8 +316,8 @@ def delete_transaction(tx_id: int):
         return {
             "deleted": tx_id,
             "stats": after,
-            "lit_before": before["lit_count"],
-            "lit_after": after["lit_count"],
+            "lit_count_before": before["lit_count"],
+            "lit_count_after": after["lit_count"],
             "delta": delta,
             "animation": animation,
         }
