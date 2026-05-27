@@ -49,6 +49,12 @@
           已买自由 · 距完成还差 <em id="remaining-days">0</em> 天
         </div>
 
+        <div class="progress-card__countdown" id="countdown-line">
+          <span class="countdown__label">按当前节奏，</span>
+          <span class="countdown__date" id="freedom-date">—</span>
+          <span class="countdown__label" id="countdown-suffix"> 达成自由</span>
+        </div>
+
         <div class="dual-bar" aria-hidden="true">
           <span class="dual-bar__asset"  id="bar-asset"></span>
           <span class="dual-bar__income" id="bar-income"></span>
@@ -138,6 +144,18 @@
         <div class="stat"><div class="stat__label">记账天数</div><div class="stat__value" id="st-days">0</div></div>
       </section>
 
+      <!-- 阶段目标 -->
+      <section class="waypoint-card">
+        <header class="waypoint-card__head">
+          <h2>阶段目标</h2>
+          <button class="icon-btn icon-btn--sm" id="btn-add-waypoint" title="添加目标" aria-label="添加阶段目标">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+        </header>
+        <div class="waypoint-list" id="waypoint-list"></div>
+        <div class="waypoint-empty" id="waypoint-empty">添加阶段目标，拆分你的财富自由之旅</div>
+      </section>
+
       <!-- 最近交易 -->
       <section class="tx-list" aria-label="最近交易">
         <div class="tx-list__head">
@@ -165,6 +183,10 @@
           <span class="stage__title-cn">人生方格</span>
           <span class="stage__title-en">— Days of Freedom</span>
         </div>
+        <button class="share-btn" id="btn-share" title="分享人生方格" hidden>
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
+          <span>分享</span>
+        </button>
         <div class="stage__legend">
           <span class="legend-item"><i class="legend-swatch legend-swatch--lit"></i>已点亮</span>
           <span class="legend-item"><i class="legend-swatch legend-swatch--unlit"></i>未点亮</span>
@@ -275,14 +297,86 @@
     </div>
   </div>
 
+  <!-- 阶段目标弹窗 -->
+  <div class="overlay" id="waypoint-overlay" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="wp-modal-title">
+      <header class="modal__head modal__head--row">
+        <h2 id="wp-modal-title">添加阶段目标</h2>
+        <button class="icon-btn" id="wp-close" title="关闭" aria-label="关闭">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </header>
+      <div class="modal__body">
+        <label class="field">
+          <span class="field__label">目标名称</span>
+          <input id="wp-title" type="text" maxlength="60" placeholder="例：存够100万">
+        </label>
+        <div class="field">
+          <span class="field__label">目标类型</span>
+          <div class="seg seg--compact" role="tablist" aria-label="目标类型">
+            <button class="seg__btn is-active" data-wp-type="percent" role="tab" aria-selected="true">百分比</button>
+            <button class="seg__btn" data-wp-type="amount" role="tab" aria-selected="false">金额</button>
+            <button class="seg__btn" data-wp-type="days" role="tab" aria-selected="false">自由天数</button>
+          </div>
+        </div>
+        <label class="field">
+          <span class="field__label" id="wp-value-label">目标百分比</span>
+          <div class="field__row">
+            <input id="wp-value" type="number" inputmode="decimal" min="0" step="0.1" placeholder="30">
+            <span class="field__suffix" id="wp-value-suffix">%</span>
+          </div>
+        </label>
+        <label class="field">
+          <span class="field__label">截止日期（可选）</span>
+          <div class="date-input is-empty" data-picker>
+            <input type="hidden" id="wp-date">
+            <button type="button" class="date-input__trigger" aria-haspopup="dialog">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+              <span class="date-input__value" data-placeholder="选择日期">选择日期</span>
+            </button>
+            <div class="date-popover" hidden role="dialog" aria-label="截止日期">
+              <header class="date-popover__head">
+                <button type="button" class="date-popover__nav" data-nav="prev-year">«</button>
+                <button type="button" class="date-popover__nav" data-nav="prev"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></button>
+                <span class="date-popover__title"></span>
+                <button type="button" class="date-popover__nav" data-nav="next"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg></button>
+                <button type="button" class="date-popover__nav" data-nav="next-year">»</button>
+              </header>
+              <div class="date-popover__weekdays"><span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span></div>
+              <div class="date-popover__grid"></div>
+              <footer class="date-popover__foot">
+                <button type="button" class="date-popover__btn" data-action="today">今天</button>
+                <button type="button" class="date-popover__btn" data-action="clear">清除</button>
+              </footer>
+            </div>
+          </div>
+        </label>
+      </div>
+      <footer class="modal__foot">
+        <button class="btn btn--ghost" id="wp-cancel">取消</button>
+        <button class="btn btn--primary" id="wp-save"><span class="btn__text">添加</span></button>
+      </footer>
+    </div>
+  </div>
+
   <!-- 账本管理面板 -->
   <div class="overlay" id="ledger-overlay" hidden>
     <div class="modal modal--wide" role="dialog" aria-modal="true" aria-labelledby="ledger-title">
       <header class="modal__head modal__head--row">
         <h2 id="ledger-title">账本管理</h2>
-        <button class="icon-btn" id="ledger-close" title="关闭" aria-label="关闭">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
-        </button>
+        <div style="display:flex;gap:8px;align-items:center">
+          <button class="btn btn--ghost btn--sm btn--icon-text" id="btn-import" title="导入数据" aria-label="导入数据">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>导入</span>
+          </button>
+          <button class="btn btn--ghost btn--sm btn--icon-text" id="btn-export" title="导出数据" aria-label="导出数据">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>导出</span>
+          </button>
+          <button class="icon-btn" id="ledger-close" title="关闭" aria-label="关闭">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
       </header>
       <div class="ledger-filter">
         <div class="ledger-filter__row">
@@ -356,6 +450,39 @@
     </div>
   </div>
 
+  <!-- 分享预览 -->
+  <div class="overlay" id="share-overlay" hidden>
+    <div class="modal modal--share" role="dialog" aria-modal="true" aria-labelledby="share-title">
+      <header class="modal__head modal__head--row">
+        <h2 id="share-title">分享人生方格</h2>
+        <button class="icon-btn" id="share-close" title="关闭" aria-label="关闭">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </header>
+      <div class="share-preview">
+        <img id="share-image" alt="人生方格分享卡片" />
+        <div class="share-preview__loading" id="share-loading" hidden>
+          <span>正在生成分享卡片…</span>
+        </div>
+      </div>
+      <footer class="modal__foot">
+        <div class="share-socials">
+          <button class="share-social" data-platform="wechat" title="分享到微信" aria-label="分享到微信">
+            <svg viewBox="0 0 24 24" fill="currentColor" role="img"><path d="M8.691 2.188C3.891 2.188 0 5.476 0 9.53c0 2.212 1.17 4.203 3.002 5.55a.59.59 0 0 1 .213.665l-.39 1.48c-.019.07-.048.141-.048.213 0 .163.13.295.29.295a.326.326 0 0 0 .167-.054l1.903-1.114a.864.864 0 0 1 .717-.098 10.16 10.16 0 0 0 2.837.403c.276 0 .543-.027.811-.05-.857-2.578.157-4.972 1.932-6.446 1.703-1.415 3.882-1.98 5.853-1.838-.576-3.583-4.196-6.348-8.596-6.348zM5.785 5.991c.642 0 1.162.529 1.162 1.18a1.17 1.17 0 0 1-1.162 1.178A1.17 1.17 0 0 1 4.623 7.17c0-.651.52-1.18 1.162-1.18zm5.813 0c.642 0 1.162.529 1.162 1.18a1.17 1.17 0 0 1-1.162 1.178 1.17 1.17 0 0 1-1.162-1.178c0-.651.52-1.18 1.162-1.18zm5.34 2.867c-1.797-.052-3.746.512-5.28 1.786-1.72 1.428-2.687 3.72-1.78 6.22.942 2.453 3.666 4.229 6.884 4.229.826 0 1.622-.12 2.361-.336a.722.722 0 0 1 .598.082l1.584.926a.272.272 0 0 0 .14.047c.134 0 .24-.111.24-.247 0-.06-.023-.12-.038-.177l-.327-1.233a.582.582 0 0 1-.023-.156.49.49 0 0 1 .201-.398C23.024 18.48 24 16.82 24 14.98c0-3.21-2.931-5.837-6.656-6.088V8.89c-.135-.01-.27-.027-.407-.03zm-2.53 3.274c.535 0 .969.44.969.982a.976.976 0 0 1-.969.983.976.976 0 0 1-.969-.983c0-.542.434-.982.97-.982zm4.844 0c.535 0 .969.44.969.982a.976.976 0 0 1-.969.983.976.976 0 0 1-.969-.983c0-.542.434-.982.969-.982z"/></svg>
+          </button>
+          <button class="share-social" data-platform="qq" title="分享到QQ" aria-label="分享到QQ">
+            <svg viewBox="0 0 24 24" fill="currentColor" role="img"><path d="M21.395 15.035a40 40 0 0 0-.803-2.264l-1.079-2.695c.001-.032.014-.562.014-.836C19.526 4.632 17.351 0 12 0S4.474 4.632 4.474 9.241c0 .274.013.804.014.836l-1.08 2.695a39 39 0 0 0-.802 2.264c-1.021 3.283-.69 4.643-.438 4.673.54.065 2.103-2.472 2.103-2.472 0 1.469.756 3.387 2.394 4.771-.612.188-1.363.479-1.845.835-.434.32-.379.646-.301.778.343.578 5.883.369 7.482.189 1.6.18 7.14.389 7.483-.189.078-.132.132-.458-.301-.778-.483-.356-1.233-.646-1.846-.836 1.637-1.384 2.393-3.302 2.393-4.771 0 0 1.563 2.537 2.103 2.472.251-.03.581-1.39-.438-4.673"/></svg>
+          </button>
+          <button class="share-social" data-platform="xiaohongshu" title="分享到小红书" aria-label="分享到小红书">
+            <svg viewBox="0 0 24 24" fill="currentColor" role="img"><path d="M22.405 9.879c.002.016.01.02.07.019h.725a.797.797 0 0 0 .78-.972.794.794 0 0 0-.884-.618.795.795 0 0 0-.692.794c0 .101-.002.666.001.777zm-11.509 4.808c-.203.001-1.353.004-1.685.003a2.528 2.528 0 0 1-.766-.126.025.025 0 0 0-.03.014L7.7 16.127a.025.025 0 0 0 .01.032c.111.06.336.124.495.124.66.01 1.32.002 1.981 0 .01 0 .02-.006.023-.015l.712-1.545a.025.025 0 0 0-.024-.036zM.477 9.91c-.071 0-.076.002-.076.01a.834.834 0 0 0-.01.08c-.027.397-.038.495-.234 3.06-.012.24-.034.389-.135.607-.026.057-.033.042.003.112.046.092.681 1.523.787 1.74.008.015.011.02.017.02.008 0 .033-.026.047-.044.147-.187.268-.391.371-.606.306-.635.44-1.325.486-1.706.014-.11.021-.22.03-.33l.204-2.616.022-.293c.003-.029 0-.033-.03-.034zm7.203 3.757a1.427 1.427 0 0 1-.135-.607c-.004-.084-.031-.39-.235-3.06a.443.443 0 0 0-.01-.082c-.004-.011-.052-.008-.076-.008h-1.48c-.03.001-.034.005-.03.034l.021.293c.076.982.153 1.964.233 2.946.05.4.186 1.085.487 1.706.103.215.223.419.37.606.015.018.037.051.048.049.02-.003.742-1.642.804-1.765.036-.07.03-.055.003-.112zm3.861-.913h-.872a.126.126 0 0 1-.116-.178l1.178-2.625a.025.025 0 0 0-.023-.035l-1.318-.003a.148.148 0 0 1-.135-.21l.876-1.954a.025.025 0 0 0-.023-.035h-1.56c-.01 0-.02.006-.024.015l-.926 2.068c-.085.169-.314.634-.399.938a.534.534 0 0 0-.02.191.46.46 0 0 0 .23.378.981.981 0 0 0 .46.119h.59c.041 0-.688 1.482-.834 1.972a.53.53 0 0 0-.023.172.465.465 0 0 0 .23.398c.15.092.342.12.475.12l1.66-.001c.01 0 .02-.006.023-.015l.575-1.28a.025.025 0 0 0-.024-.035zm-6.93-4.937H3.1a.032.032 0 0 0-.034.033c0 1.048-.01 2.795-.01 6.829 0 .288-.269.262-.28.262h-.74c-.04.001-.044.004-.04.047.001.037.465 1.064.555 1.263.01.02.03.033.051.033.157.003.767.009.938-.014.153-.02.3-.06.438-.132.3-.156.49-.419.595-.765.052-.172.075-.353.075-.533.002-2.33 0-4.66-.007-6.991a.032.032 0 0 0-.032-.032zm11.784 6.896c0-.014-.01-.021-.024-.022h-1.465c-.048-.001-.049-.002-.05-.049v-4.66c0-.072-.005-.07.07-.07h.863c.08 0 .075.004.075-.074V8.393c0-.082.006-.076-.08-.076h-3.5c-.064 0-.075-.006-.075.073v1.445c0 .083-.006.077.08.077h.854c.075 0 .07-.004.07.07v4.624c0 .095.008.084-.085.084-.37 0-1.11-.002-1.304 0-.048.001-.06.03-.06.03l-.697 1.519s-.014.025-.008.036c.006.01.013.008.058.008 1.748.003 3.495.002 5.243.002.03-.001.034-.006.035-.033v-1.539zm4.177-3.43c0 .013-.007.023-.02.024-.346.006-.692.004-1.037.004-.014-.002-.022-.01-.022-.024-.005-.434-.007-.869-.01-1.303 0-.072-.006-.071.07-.07l.733-.003c.041 0 .081.002.12.015.093.025.16.107.165.204.006.431.002 1.153.001 1.153zm2.67.244a1.953 1.953 0 0 0-.883-.222h-.18c-.04-.001-.04-.003-.042-.04V10.21c0-.132-.007-.263-.025-.394a1.823 1.823 0 0 0-.153-.53 1.533 1.533 0 0 0-.677-.71 2.167 2.167 0 0 0-1-.258c-.153-.003-.567 0-.72 0-.07 0-.068.004-.068-.065V7.76c0-.031-.01-.041-.046-.039H17.93s-.016 0-.023.007c-.006.006-.008.012-.008.023v.546c-.008.036-.057.015-.082.022h-.95c-.022.002-.028.008-.03.032v1.481c0 .09-.004.082.082.082h.913c.082 0 .072.128.072.128V11.19s.003.117-.06.117h-1.482c-.068 0-.06.082-.06.082v1.445s-.01.068.064.068h1.457c.082 0 .076-.006.076.079v3.225c0 .088-.007.081.082.081h1.43c.09 0 .082.007.082-.08v-3.27c0-.029.006-.035.033-.035l2.323-.003c.098 0 .191.02.28.061a.46.46 0 0 1 .274.407c.008.395.003.79.003 1.185 0 .259-.107.367-.33.367h-1.218c-.023.002-.029.008-.028.033.184.437.374.871.57 1.303a.045.045 0 0 0 .04.026c.17.005.34.002.51.003.15-.002.517.004.666-.01a2.03 2.03 0 0 0 .408-.075c.59-.18.975-.698.976-1.313v-1.981c0-.128-.01-.254-.034-.38 0 .078-.029-.641-.724-.998z"/></svg>
+          </button>
+        </div>
+        <button class="btn btn--ghost" id="share-copy">复制到剪贴板</button>
+        <button class="btn btn--primary" id="share-download"><span class="btn__text">保存图片</span></button>
+      </footer>
+    </div>
+  </div>
+
   <!-- 财富自由达成彩蛋 -->
   <div class="freedom-banner" id="freedom-banner" hidden aria-live="polite">
     <div class="freedom-banner__veil"></div>
@@ -369,6 +496,15 @@
       <div class="freedom-banner__word">FREE</div>
       <div class="freedom-banner__zh">财 富 自 由</div>
       <div class="freedom-banner__sub">你已点亮人生剩余的所有方格</div>
+    </div>
+  </div>
+
+  <div class="waypoint-celebrate" id="waypoint-celebrate" hidden>
+    <div class="waypoint-celebrate__veil"></div>
+    <div class="waypoint-celebrate__inner">
+      <div class="waypoint-celebrate__icon">✦</div>
+      <div class="waypoint-celebrate__title" id="waypoint-celebrate-title"></div>
+      <div class="waypoint-celebrate__sub">阶段目标达成</div>
     </div>
   </div>
 

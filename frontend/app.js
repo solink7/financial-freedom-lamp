@@ -40,6 +40,9 @@
     settings: (body) => post(`${API}/settings`, body),
     addTx:    (body) => post(`${API}/transactions`, body),
     delTx:    (id) => fetch(`${API}/transactions/${id}`, { method: 'DELETE' }).then(r => r.json()),
+    waypoints: () => fetch(`${API}/waypoints`).then(r => r.json()),
+    addWaypoint: (body) => post(`${API}/waypoints`, body),
+    delWaypoint: (id) => fetch(`${API}/waypoints/${id}`, { method: 'DELETE' }).then(r => r.json()),
   };
   async function post(url, body) {
     const r = await fetch(url, {
@@ -57,6 +60,7 @@
     stats: { total_income: 0, total_expense: 0, tracking_days: 0, avg_daily_expense: 0,
              freedom_days_bought: 0, total_cells: 0, lit_count: 0, overflow: 0 },
     transactions: [],
+    waypoints: [],
     txType: 'income',
     busy: false,
   };
@@ -80,6 +84,9 @@
     ringPct: $('#ring-pct'),
     litCount: $('#lit-count'),
     remainingDays: $('#remaining-days'),
+    countdownLine: $('#countdown-line'),
+    freedomDate: $('#freedom-date'),
+    countdownSuffix: $('#countdown-suffix'),
     barAsset: $('#bar-asset'),
     barIncome: $('#bar-income'),
     rowAsset: $('#row-asset'),
@@ -88,7 +95,7 @@
     incomeDays: $('#income-days'),
     netSaving: $('#net-saving'),
 
-    segBtns: document.querySelectorAll('.seg__btn'),
+    segBtns: document.querySelectorAll('.tx-form .seg__btn'),
     txAmount: $('#tx-amount'),
     txDate: $('#tx-date'),
     txNote: $('#tx-note'),
@@ -111,6 +118,30 @@
     canvas: $('#grid'),
     starfield: $('#starfield'),
     btnSkip: $('#btn-skip'),
+
+    btnShare: $('#btn-share'),
+    shareOverlay: $('#share-overlay'),
+    shareClose: $('#share-close'),
+    shareImage: $('#share-image'),
+    shareLoading: $('#share-loading'),
+    shareDownload: $('#share-download'),
+    shareCopy: $('#share-copy'),
+
+    waypointList: $('#waypoint-list'),
+    waypointEmpty: $('#waypoint-empty'),
+    btnAddWaypoint: $('#btn-add-waypoint'),
+    waypointOverlay: $('#waypoint-overlay'),
+    wpClose: $('#wp-close'),
+    wpCancel: $('#wp-cancel'),
+    wpSave: $('#wp-save'),
+    wpTitle: $('#wp-title'),
+    wpValue: $('#wp-value'),
+    wpValueLabel: $('#wp-value-label'),
+    wpValueSuffix: $('#wp-value-suffix'),
+    wpDate: $('#wp-date'),
+    wpTypeBtns: document.querySelectorAll('[data-wp-type]'),
+    waypointCelebrate: $('#waypoint-celebrate'),
+    waypointCelebrateTitle: $('#waypoint-celebrate-title'),
 
   };
 
@@ -297,6 +328,24 @@
     els.litCount.textContent = fmtInt(lit);
     els.remainingDays.textContent = fmtInt(Math.max(0, future - lit));
 
+    // 自由日倒计时
+    if (s.freedom_date) {
+      const todayISO = new Date().toISOString().slice(0, 10);
+      if (s.freedom_date === todayISO) {
+        els.freedomDate.textContent = '今天！';
+        els.countdownSuffix.textContent = ' 已达成财富自由';
+        els.countdownLine.classList.add('is-achieved');
+      } else {
+        els.freedomDate.textContent = s.freedom_date;
+        els.countdownSuffix.textContent = ` 达成自由（还有 ${fmtInt(s.days_to_freedom)} 天）`;
+        els.countdownLine.classList.remove('is-achieved');
+      }
+    } else {
+      els.freedomDate.textContent = '—';
+      els.countdownSuffix.textContent = ' 暂无足够数据预测';
+      els.countdownLine.classList.remove('is-achieved');
+    }
+
     // 双段进度条（按未来格 future_cells 算比例，避免 show_past 模式下被 past 段稀释）
     const denom = (s.future_cells || s.total_cells) || 1;
     const assetPct = Math.min(100, (s.asset_lit / denom) * 100);
@@ -382,9 +431,51 @@
     }).join('');
   }
 
+  function renderWaypoints() {
+    const container = els.waypointList;
+    const empty = els.waypointEmpty;
+    if (!container) return;
+    const wps = state.waypoints;
+    if (!wps || !wps.length) {
+      container.innerHTML = '';
+      if (empty) empty.style.display = '';
+      return;
+    }
+    if (empty) empty.style.display = 'none';
+    container.innerHTML = wps.map(wp => {
+      const pct = Math.min(100, (wp.progress || 0) * 100);
+      const reached = !!wp.achieved;
+      let targetLabel = '';
+      if (wp.target_type === 'percent') targetLabel = `${wp.target_value}%`;
+      else if (wp.target_type === 'amount') targetLabel = fmtCNY(wp.target_value);
+      else targetLabel = `${fmtInt(wp.target_value)} 天`;
+      let currentLabel = '';
+      if (wp.target_type === 'percent') currentLabel = `${(wp.current_value || 0).toFixed(1)}%`;
+      else if (wp.target_type === 'amount') currentLabel = fmtCNY(wp.current_value);
+      else currentLabel = `${fmtInt(wp.current_value)} 天`;
+      return `<div class="waypoint-item ${reached ? 'is-reached' : ''}" data-id="${wp.id}" data-title="${escapeHtml(wp.title)}">
+        <div class="waypoint-item__head">
+          <span class="waypoint-item__title">${escapeHtml(wp.title)}</span>
+          <span class="waypoint-item__badge">${reached ? '✓ 已达成' : targetLabel}</span>
+        </div>
+        <div class="waypoint-item__bar"><div class="waypoint-item__fill" style="width:${pct.toFixed(1)}%"></div></div>
+        <div class="waypoint-item__foot">
+          <span>${currentLabel}</span>
+          ${wp.target_date ? `<span class="waypoint-item__deadline">截止 ${wp.target_date}</span>` : ''}
+        </div>
+        <button class="waypoint-item__del" title="删除">✕</button>
+      </div>`;
+    }).join('');
+    container.querySelectorAll('.waypoint-item__del').forEach(btn => {
+      btn.addEventListener('click', () => onDeleteWaypoint(parseInt(btn.closest('.waypoint-item').dataset.id)));
+    });
+    grid.setWaypoints(state.waypoints);
+  }
+
   function renderAll() {
     renderProgress();
     renderMilestones();
+    renderWaypoints();
     renderStats();
     renderTxList();
   }
@@ -397,8 +488,11 @@
     state.settings = data.settings;
     state.stats = data.stats;
     state.transactions = data.transactions;
+    state.waypoints = data.waypoints || [];
     grid.setData(state.stats);
+    grid.setWaypoints(state.waypoints);
     renderAll();
+    els.btnShare.hidden = !state.settings;
     if (!state.settings) showOverlay();
     // 已达成财富自由 → 直接进入星辰模式（无过渡）
     const future = state.stats?.future_cells || 0;
@@ -553,6 +647,16 @@
       } else if (after < before) {
         await grid.extinguish(after, before);
       }
+      // 阶段目标达成庆祝
+      if (res.newly_achieved_waypoints?.length) {
+        for (const wp of res.newly_achieved_waypoints) {
+          await celebrateWaypoint(wp);
+        }
+        const wpData = await api.waypoints();
+        state.waypoints = wpData.waypoints;
+        grid.setWaypoints(state.waypoints);
+        renderWaypoints();
+      }
       // 达成财富自由（最后一格被点亮 · 首次跨越 future_cells）
       const future = state.stats.future_cells || 0;
       if (future > 0 && after >= future && before < future) {
@@ -571,6 +675,63 @@
     els.freedomBanner.hidden = true;
     // 烟花结束 → 进入星辰化过渡
     grid.enterStarMode(false);
+  }
+
+  async function celebrateWaypoint(wp) {
+    const future = state.stats.future_cells || 0;
+    let targetIdx, cx, cy;
+
+    if (future > 0) {
+      if (wp.target_type === 'percent') targetIdx = Math.floor(future * wp.target_value / 100);
+      else if (wp.target_type === 'days') targetIdx = Math.min(Math.floor(wp.target_value), future);
+      else targetIdx = state.stats.lit_count || 0;
+      if (targetIdx >= 0 && targetIdx < future) {
+        const realIdx = (state.stats.past_cells || 0) + targetIdx;
+        ({ cx, cy } = grid.cellCenter(realIdx));
+      }
+    }
+
+    if (cx != null) {
+      grid.setCameraToCell((state.stats.past_cells || 0) + targetIdx, 2.5);
+      await new Promise(r => setTimeout(r, 600));
+    }
+
+    if (cx != null) {
+      grid.triggerWaypointCelebration(cx, cy);
+    }
+    if (audio && audio.waypointCelebration) audio.waypointCelebration();
+
+    showWaypointOverlay(wp.title);
+    flashWaypointCard(wp.title);
+
+    await new Promise(r => setTimeout(r, 2800));
+
+    grid.resetCamera();
+    await new Promise(r => setTimeout(r, 400));
+  }
+
+  function showWaypointOverlay(title) {
+    const el = els.waypointCelebrate;
+    if (!el) return;
+    els.waypointCelebrateTitle.textContent = title;
+    el.hidden = false;
+    el.querySelector('.waypoint-celebrate__veil').style.animation = 'none';
+    el.querySelector('.waypoint-celebrate__inner').style.animation = 'none';
+    void el.offsetWidth;
+    el.querySelector('.waypoint-celebrate__veil').style.animation = '';
+    el.querySelector('.waypoint-celebrate__inner').style.animation = '';
+    setTimeout(() => { el.hidden = true; }, 2500);
+  }
+
+  function flashWaypointCard(title) {
+    const items = document.querySelectorAll('.waypoint-item');
+    for (const item of items) {
+      if (item.dataset.title === title) {
+        item.classList.add('is-celebrating', 'is-reached');
+        item.addEventListener('animationend', () => item.classList.remove('is-celebrating'), { once: true });
+        break;
+      }
+    }
   }
 
   // ============================================
@@ -825,7 +986,178 @@
   if (toDP) toDP.root.addEventListener('change', () => { ledger.to = toDP.value; ledger.page = 1; renderLedger(); });
 
   // ============================================
-  // 启动
+  // 导入导出 · 开发中占位
+  // ============================================
+  $('#btn-import')?.addEventListener('click', () => showToast('功能开发中…', 'info'));
+  $('#btn-export')?.addEventListener('click', () => showToast('功能开发中…', 'info'));
+
+  // ============================================
+  // Share · 分享人生方格
+  // ============================================
+  let shareBlobUrl = null;
+
+  els.btnShare.addEventListener('click', async () => {
+    if (state.busy || !state.settings) return;
+    els.btnShare.classList.add('is-loading');
+    els.shareOverlay.hidden = false;
+    els.shareLoading.hidden = false;
+    els.shareImage.style.opacity = '0';
+
+    await new Promise(r => requestAnimationFrame(r));
+
+    try {
+      const blob = await window.ShareCard.generate(state.stats);
+      if (shareBlobUrl) URL.revokeObjectURL(shareBlobUrl);
+      shareBlobUrl = URL.createObjectURL(blob);
+      els.shareImage.src = shareBlobUrl;
+      els.shareImage.style.opacity = '1';
+      els.shareLoading.hidden = true;
+    } catch (e) {
+      console.error(e);
+      showToast('生成分享图片失败');
+      els.shareOverlay.hidden = true;
+    } finally {
+      els.btnShare.classList.remove('is-loading');
+    }
+  });
+
+  els.shareClose.addEventListener('click', () => { els.shareOverlay.hidden = true; });
+  els.shareOverlay.addEventListener('click', e => {
+    if (e.target === els.shareOverlay) els.shareOverlay.hidden = true;
+  });
+
+  els.shareDownload.addEventListener('click', () => {
+    if (!shareBlobUrl) return;
+    const a = document.createElement('a');
+    a.href = shareBlobUrl;
+    const ds = new Date().toISOString().slice(0, 10);
+    a.download = `人生方格-${ds}.png`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  });
+
+  els.shareCopy.addEventListener('click', async () => {
+    if (!shareBlobUrl) return;
+    if (navigator.clipboard && typeof ClipboardItem !== 'undefined') {
+      try {
+        const blob = await fetch(shareBlobUrl).then(r => r.blob());
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+        showToast('已复制到剪贴板');
+      } catch {
+        showToast('复制失败，请手动保存图片');
+      }
+    } else {
+      showToast('当前浏览器不支持复制，请保存图片');
+    }
+  });
+
+  // 社交平台分享按钮（占位）
+  document.querySelectorAll('.share-social').forEach(btn => {
+    btn.addEventListener('click', () => {
+      showToast('分享功能即将上线');
+    });
+  });
+  // ============================================
+  // Waypoints · 阶段目标
+  // ============================================
+  let wpType = 'percent';
+  const wpDatePicker = datePickers.get('wp-date');
+
+  function updateWpTypeUI() {
+    if (wpType === 'percent') {
+      els.wpValueLabel.textContent = '目标百分比';
+      els.wpValueSuffix.textContent = '%';
+      els.wpValue.placeholder = '30';
+    } else if (wpType === 'amount') {
+      els.wpValueLabel.textContent = '目标金额';
+      els.wpValueSuffix.textContent = '元';
+      els.wpValue.placeholder = '1000000';
+    } else {
+      els.wpValueLabel.textContent = '目标天数';
+      els.wpValueSuffix.textContent = '天';
+      els.wpValue.placeholder = '5000';
+    }
+  }
+
+  els.wpTypeBtns.forEach(b => {
+    b.addEventListener('click', () => {
+      els.wpTypeBtns.forEach(x => {
+        x.classList.toggle('is-active', x === b);
+        x.setAttribute('aria-selected', x === b ? 'true' : 'false');
+      });
+      wpType = b.dataset.wpType;
+      updateWpTypeUI();
+    });
+  });
+
+  function showWpOverlay() {
+    els.waypointOverlay.hidden = false;
+    els.wpTitle.value = '';
+    els.wpValue.value = '';
+    if (wpDatePicker) wpDatePicker.setValue('');
+    wpType = 'percent';
+    els.wpTypeBtns.forEach(x => {
+      x.classList.toggle('is-active', x.dataset.wpType === 'percent');
+      x.setAttribute('aria-selected', x.dataset.wpType === 'percent' ? 'true' : 'false');
+    });
+    updateWpTypeUI();
+    setTimeout(() => els.wpTitle.focus(), 80);
+  }
+  function hideWpOverlay() { els.waypointOverlay.hidden = true; }
+
+  els.btnAddWaypoint.addEventListener('click', showWpOverlay);
+  els.wpClose.addEventListener('click', hideWpOverlay);
+  els.wpCancel.addEventListener('click', hideWpOverlay);
+  els.waypointOverlay.addEventListener('click', e => {
+    if (e.target === els.waypointOverlay) hideWpOverlay();
+  });
+
+  els.wpSave.addEventListener('click', async () => {
+    if (state.busy) return;
+    const title = els.wpTitle.value.trim();
+    if (!title) { els.wpTitle.focus(); return; }
+    const value = parseFloat(els.wpValue.value);
+    if (!(value > 0)) { els.wpValue.focus(); return; }
+    state.busy = true;
+    try {
+      const res = await api.addWaypoint({
+        title,
+        target_type: wpType,
+        target_value: value,
+        target_date: wpDatePicker?.value || null,
+      });
+      const wpData = await api.waypoints();
+      state.waypoints = wpData.waypoints;
+      grid.setWaypoints(state.waypoints);
+      renderWaypoints();
+      hideWpOverlay();
+      if (res.newly_achieved?.length) {
+        for (const wp of res.newly_achieved) {
+          await celebrateWaypoint(wp);
+        }
+      }
+    } catch (e) {
+      console.error(e);
+      showToast('添加阶段目标失败');
+    } finally { state.busy = false; }
+  });
+
+  async function onDeleteWaypoint(id) {
+    if (state.busy) return;
+    state.busy = true;
+    try {
+      await api.delWaypoint(id);
+      const wpData = await api.waypoints();
+      state.waypoints = wpData.waypoints;
+      grid.setWaypoints(state.waypoints);
+      renderWaypoints();
+    } catch (e) {
+      console.error(e);
+      showToast('删除失败');
+    } finally { state.busy = false; }
+  }
+
   // ============================================
   grid.mount();
   stars.mount();

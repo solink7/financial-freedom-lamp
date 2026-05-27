@@ -248,6 +248,51 @@
       }
     }
 
+    /** 阶段目标庆祝琶音：C5→E5→G5→C6 上行竖琴式 + shimmer */
+    waypointCelebration(volume = 0.22) {
+      if (this.muted) return;
+      const ctx = this.ensure();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const notes = [
+        { freq: 523.25, start: 0 },
+        { freq: 659.25, start: 0.12 },
+        { freq: 783.99, start: 0.24 },
+        { freq: 1046.5, start: 0.38 },
+      ];
+      const partials = [
+        { r: 1.00, g: 1.00, d: 1.4 },
+        { r: 2.00, g: 0.30, d: 0.9 },
+        { r: 3.01, g: 0.12, d: 0.5 },
+      ];
+      for (const note of notes) {
+        for (const p of partials) {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.value = note.freq * p.r;
+          const t = now + note.start;
+          gain.gain.setValueAtTime(0, t);
+          gain.gain.linearRampToValueAtTime(volume * p.g, t + 0.01);
+          gain.gain.exponentialRampToValueAtTime(0.00012, t + p.d);
+          osc.connect(gain).connect(this.master);
+          osc.start(t);
+          osc.stop(t + p.d + 0.05);
+        }
+      }
+      const shim = ctx.createOscillator();
+      const shimG = ctx.createGain();
+      shim.type = 'sine';
+      shim.frequency.value = 4186;
+      const st = now + 0.5;
+      shimG.gain.setValueAtTime(0, st);
+      shimG.gain.linearRampToValueAtTime(volume * 0.05, st + 0.01);
+      shimG.gain.exponentialRampToValueAtTime(0.0001, st + 0.35);
+      shim.connect(shimG).connect(this.master);
+      shim.start(st);
+      shim.stop(st + 0.4);
+    }
+
     /** 冥音：低频 + 八度低 + 不和谐 1.59 倍 · 厚重温和 */
     extinguish(volume = 0.20) {
       if (this.muted) return;
@@ -331,6 +376,11 @@
       // 里程碑
       this.milestones = [];
       this._milestonePulse = null; // { t0, dur, cx, cy } 跨越脉冲动画
+      this.customWaypoints = [];
+      this._waypointShockwave = null;  // { t0, dur, cx, cy }
+      this._waypointParticles = [];    // [{ x, y, vx, vy, size, color, life, maxLife }]
+      this._litFlash = null;           // { t0, dur }
+      this._lightSweep = null;         // { t0, dur }
     }
 
     pause()  { this.paused = true; }
@@ -366,16 +416,42 @@
       }
     }
 
+    setWaypoints(wps) {
+      this.customWaypoints = wps || [];
+      this._computeMilestones();
+      this.needsRedraw = true;
+    }
+
     _computeMilestones() {
       const future = this.futureCells;
       const past = this.pastCells;
       const lit = this.litCount;
       if (future < 20) { this.milestones = []; return; }
       const pcts = [0.10, 0.25, 0.50, 0.75, 1.00];
-      this.milestones = pcts.map(p => {
+      const fixed = pcts.map(p => {
         const fi = Math.floor(future * p);
-        return { pct: p, label: Math.round(p * 100) + '%', realIdx: past + fi, futureIdx: fi, reached: lit >= fi };
+        return { pct: p, label: Math.round(p * 100) + '%', realIdx: past + fi, futureIdx: fi, reached: lit >= fi, custom: false };
       });
+      const custom = (this.customWaypoints || []).map(wp => {
+        let fi;
+        if (wp.target_type === 'percent') {
+          fi = Math.floor(future * wp.target_value / 100);
+        } else if (wp.target_type === 'days') {
+          fi = Math.min(Math.floor(wp.target_value), future);
+        } else {
+          return null;
+        }
+        if (fi < 0 || fi >= future) return null;
+        return {
+          pct: fi / future,
+          label: wp.title,
+          realIdx: past + fi,
+          futureIdx: fi,
+          reached: !!wp.achieved,
+          custom: true,
+        };
+      }).filter(Boolean);
+      this.milestones = [...fixed, ...custom].sort((a, b) => a.futureIdx - b.futureIdx);
     }
 
     resize() {
@@ -561,6 +637,134 @@
       }
     }
 
+    // ---------- 阶段目标庆祝特效 ----------
+
+    triggerWaypointCelebration(cx, cy) {
+      this._waypointShockwave = { t0: performance.now(), dur: 2200, cx, cy };
+      this._litFlash = { t0: performance.now(), dur: 800 };
+      this._lightSweep = { t0: performance.now(), dur: 1200 };
+      this.burstParticles(cx, cy, 40);
+      this.needsRedraw = true;
+    }
+
+    burstParticles(cx, cy, count) {
+      const colors = ['#ffd166', '#ff8b3d', '#fff4d6', '#ffb347'];
+      const { scale, tx, ty } = this.camera;
+      const screenCX = this.cssW / 2;
+      const screenCY = this.cssH / 2;
+      const sx = screenCX + (cx - screenCX) * scale + tx;
+      const sy = screenCY + (cy - screenCY) * scale + ty;
+      for (let i = 0; i < count; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const speed = 80 + Math.random() * 220;
+        this._waypointParticles.push({
+          x: sx, y: sy,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - 60,
+          size: 2 + Math.random() * 3,
+          color: colors[i % colors.length],
+          life: 1.2 + Math.random() * 0.8,
+          maxLife: 1.2 + Math.random() * 0.8,
+        });
+      }
+    }
+
+    drawWaypointShockwave(ctx) {
+      const sw = this._waypointShockwave;
+      if (!sw) return;
+      const elapsed = performance.now() - sw.t0;
+      const { scale, tx, ty } = this.camera;
+      const screenCX = this.cssW / 2;
+      const screenCY = this.cssH / 2;
+      const cx = screenCX + (sw.cx - screenCX) * scale + tx;
+      const cy = screenCY + (sw.cy - screenCY) * scale + ty;
+      const maxR = 280;
+      const ringColors = ['#ffd166', '#fff4d6', '#ffd166'];
+      const delays = [0, 200, 400];
+
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < 3; i++) {
+        const ringT = Math.min(1, Math.max(0, (elapsed - delays[i]) / (sw.dur - delays[i])));
+        if (ringT <= 0) continue;
+        const ringR = maxR * easeOutQuart(ringT);
+        const ringWidth = 25 - 17 * ringT;
+        const alpha = 0.45 * (1 - ringT * ringT);
+        if (alpha < 0.01) continue;
+        const c = ringColors[i];
+        const rgb = hexToRgb(c);
+        const g = ctx.createRadialGradient(cx, cy, Math.max(0, ringR - ringWidth), cx, cy, ringR);
+        g.addColorStop(0, `rgba(${rgb[0]},${rgb[1]},${rgb[2]}, 0)`);
+        g.addColorStop(0.5, `rgba(${rgb[0]},${rgb[1]},${rgb[2]}, ${alpha})`);
+        g.addColorStop(1, `rgba(${rgb[0]},${rgb[1]},${rgb[2]}, 0)`);
+        ctx.fillStyle = g;
+        ctx.fillRect(cx - ringR, cy - ringR, ringR * 2, ringR * 2);
+      }
+      ctx.globalCompositeOperation = 'source-over';
+
+      if (elapsed >= sw.dur) {
+        this._waypointShockwave = null;
+      } else {
+        this.needsRedraw = true;
+      }
+    }
+
+    drawWaypointParticles(ctx) {
+      const ps = this._waypointParticles;
+      if (!ps || !ps.length) return;
+      const dt = this._dt || 0.016;
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = ps.length - 1; i >= 0; i--) {
+        const p = ps[i];
+        p.life -= dt;
+        if (p.life <= 0) { ps.splice(i, 1); continue; }
+        p.vy += 120 * dt;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        const lifeRatio = p.life / p.maxLife;
+        const alpha = lifeRatio * 0.85;
+        const size = p.size * (0.3 + 0.7 * lifeRatio);
+        const rgb = hexToRgb(p.color);
+        ctx.fillStyle = `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${alpha})`;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, size, 0, Math.PI * 2);
+        ctx.fill();
+        if (lifeRatio > 0.3) {
+          const trailAlpha = alpha * 0.3;
+          ctx.fillStyle = `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${trailAlpha})`;
+          ctx.beginPath();
+          ctx.arc(p.x - p.vx * dt * 0.5, p.y - p.vy * dt * 0.5, size * 0.7, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.globalCompositeOperation = 'source-over';
+      if (ps.length > 0) this.needsRedraw = true;
+    }
+
+    drawLightSweep(ctx) {
+      const ls = this._lightSweep;
+      if (!ls) return;
+      const t = Math.min(1, (performance.now() - ls.t0) / ls.dur);
+      if (t >= 1) { this._lightSweep = null; return; }
+      const gx = this.grid.x;
+      const gw = this.grid.w;
+      const gy = this.grid.y;
+      const gh = this.grid.h;
+      if (!gw || !gh) return;
+      const bandW = gw * 0.08;
+      const sweepX = gx + (gw + bandW * 2) * easeOutQuart(t) - bandW;
+      const alpha = 0.25 * (t < 0.5 ? t * 2 : 2 - t * 2);
+      if (alpha < 0.005) return;
+      const g = ctx.createLinearGradient(sweepX - bandW, 0, sweepX + bandW, 0);
+      g.addColorStop(0, 'rgba(255, 209, 102, 0)');
+      g.addColorStop(0.5, `rgba(255, 244, 214, ${alpha})`);
+      g.addColorStop(1, 'rgba(255, 209, 102, 0)');
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = g;
+      ctx.fillRect(sweepX - bandW, gy - 8, bandW * 2, gh + 16);
+      ctx.globalCompositeOperation = 'source-over';
+      this.needsRedraw = true;
+    }
+
     // ---------- 主循环 ----------
     loop() {
       const tick = (now) => {
@@ -577,7 +781,8 @@
         const breathing = this.totalCells > 0 && this.pastCells < this.totalCells;
         const skipping = !!this._skipAnim;
         const pulsing = !!this._milestonePulse;
-        if (this.animations.size > 0 || this.needsRedraw || moving || breathing || skipping || pulsing || this.starMode) {
+        const wpCeleb = !!this._waypointShockwave || !!this._waypointParticles?.length || !!this._litFlash || !!this._lightSweep;
+        if (this.animations.size > 0 || this.needsRedraw || moving || breathing || skipping || pulsing || wpCeleb || this.starMode) {
           this._dt = dt;
           this.draw();
           this.needsRedraw = false;
@@ -665,6 +870,21 @@
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         this.drawMilestonePulse(ctx);
       }
+
+      // 阶段目标庆祝 · 世界空间（光束扫描）
+      if (this._lightSweep) {
+        this.drawLightSweep(ctx);
+      }
+
+      // 阶段目标庆祝 · 屏幕空间叠加
+      if (this._waypointShockwave) {
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        this.drawWaypointShockwave(ctx);
+      }
+      if (this._waypointParticles?.length) {
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        this.drawWaypointParticles(ctx);
+      }
     }
 
     drawGrid(ctx) {
@@ -708,6 +928,24 @@
         g.addColorStop(1, 'rgba(255, 209, 102, 0.0)');
         ctx.fillStyle = g;
         ctx.fillRect(first.x - 8, first.y - 8, this.grid.w + 16, (last.y + last.h) - first.y + 16);
+      }
+
+      // 阶段目标庆祝 · 已点亮区域闪烁
+      if (this._litFlash && lit > 0 && incomeEnd > past) {
+        const elapsed = performance.now() - this._litFlash.t0;
+        const t = Math.min(1, elapsed / this._litFlash.dur);
+        const intensity = t < 0.3 ? t / 0.3 : 1 - (t - 0.3) / 0.7;
+        const flashAlpha = 0.04 + 0.12 * intensity;
+        if (flashAlpha > 0.01) {
+          const last = this.cellRect(Math.min(incomeEnd - 1, total - 1));
+          const first = this.cellRect(past);
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.fillStyle = `rgba(255, 244, 214, ${flashAlpha})`;
+          ctx.fillRect(first.x - 4, first.y - 4, this.grid.w + 8, (last.y + last.h) - first.y + 8);
+          ctx.globalCompositeOperation = 'source-over';
+        }
+        if (t >= 1) this._litFlash = null;
+        else this.needsRedraw = true;
       }
     }
 
@@ -1349,5 +1587,299 @@
     }
   }
   window.Starfield = Starfield;
+
+  // ============================================
+  // ShareCard · 分享图片离屏渲染
+  // ============================================
+  const ShareCard = {
+    WIDTH: 1200,
+    HEIGHT: 1600,
+
+    async generate(stats) {
+      const W = this.WIDTH;
+      const H = this.HEIGHT;
+      const canvas = document.createElement('canvas');
+      canvas.width = W;
+      canvas.height = H;
+      const ctx = canvas.getContext('2d');
+
+      this.drawBackground(ctx, W, H);
+      this.drawHeader(ctx, W);
+      this.drawExportGrid(ctx, stats, { x: 80, y: 220, w: W - 160, h: 860 });
+      this.drawStats(ctx, stats, W);
+      this.drawWatermark(ctx, W, H);
+
+      return new Promise(resolve => {
+        canvas.toBlob(blob => resolve(blob), 'image/png', 1.0);
+      });
+    },
+
+    drawBackground(ctx, W, H) {
+      ctx.fillStyle = '#07070b';
+      ctx.fillRect(0, 0, W, H);
+      const g1 = ctx.createRadialGradient(W / 2, H * 0.4, 0, W / 2, H * 0.4, 600);
+      g1.addColorStop(0, 'rgba(255, 209, 102, 0.06)');
+      g1.addColorStop(1, 'rgba(255, 209, 102, 0)');
+      ctx.fillStyle = g1;
+      ctx.fillRect(0, 0, W, H);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.04)';
+      ctx.lineWidth = 1;
+      const inset = 40;
+      const r = 24;
+      ctx.beginPath();
+      ctx.moveTo(inset + r, inset);
+      ctx.lineTo(W - inset - r, inset);
+      ctx.arcTo(W - inset, inset, W - inset, inset + r, r);
+      ctx.lineTo(W - inset, H - inset - r);
+      ctx.arcTo(W - inset, H - inset, W - inset - r, H - inset, r);
+      ctx.lineTo(inset + r, H - inset);
+      ctx.arcTo(inset, H - inset, inset, H - inset - r, r);
+      ctx.lineTo(inset, inset + r);
+      ctx.arcTo(inset, inset, inset + r, inset, r);
+      ctx.closePath();
+      ctx.stroke();
+    },
+
+    drawHeader(ctx, W) {
+      // 左上角小巧品牌标识，与方格左对齐
+      const brandX = 80;
+      const brandY = 56;
+      const iconR = 7;
+
+      ctx.textBaseline = 'middle';
+
+      // 金色圆点
+      ctx.fillStyle = '#ffd166';
+      ctx.beginPath();
+      ctx.arc(brandX + iconR, brandY, iconR, 0, Math.PI * 2);
+      ctx.fill();
+      // 光环
+      ctx.strokeStyle = 'rgba(255, 209, 102, 0.35)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(brandX + iconR, brandY, iconR + 5, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // 品牌文字（小字，在图标右侧）
+      ctx.fillStyle = 'rgba(245, 241, 232, 0.35)';
+      ctx.font = "500 13px 'Noto Serif SC', serif";
+      ctx.textAlign = 'left';
+      ctx.fillText('财富自由指南灯', brandX + iconR * 2 + 12, brandY);
+
+      // 居中标题
+      ctx.textAlign = 'center';
+      const grad = ctx.createLinearGradient(W / 2 - 160, 0, W / 2 + 160, 0);
+      grad.addColorStop(0, '#ffd166');
+      grad.addColorStop(0.5, '#fff4d6');
+      grad.addColorStop(1, '#ffd166');
+      ctx.fillStyle = grad;
+      ctx.font = "600 38px 'Noto Serif SC', serif";
+      ctx.fillText('财富自由指南灯', W / 2, 120);
+      ctx.fillStyle = 'rgba(185, 182, 168, 0.5)';
+      ctx.font = "400 16px 'Noto Sans SC', sans-serif";
+      ctx.fillText('每一笔收入，点亮一颗人生星辰', W / 2, 165);
+
+      // 装饰线
+      ctx.strokeStyle = 'rgba(255, 209, 102, 0.10)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(W / 2 - 100, 205);
+      ctx.lineTo(W / 2 + 100, 205);
+      ctx.stroke();
+    },
+
+    drawExportGrid(ctx, stats, area) {
+      const total = stats.total_cells;
+      if (!total) return;
+      const past = stats.past_cells || 0;
+      const tracked = Math.min(stats.tracked_past_cells || 0, past);
+      const trackedStart = Math.max(0, past - tracked);
+      const assetLit = Math.min(stats.asset_lit || 0, stats.future_cells || total);
+      const incomeLit = Math.min(stats.income_lit || 0, Math.max(0, (stats.future_cells || total) - assetLit));
+      const litCount = Math.min(stats.lit_count || 0, stats.future_cells || total);
+      const assetEnd = past + assetLit;
+      const incomeEnd = assetEnd + incomeLit;
+
+      let best = { cell: 2.5, cols: 1, rows: total, gap: 0 };
+      for (let si = 160; si >= 6; si--) {
+        const s = si / 2;
+        const gap = s >= 4 ? 1.5 : (s >= 3 ? 1 : 0);
+        const cols = Math.floor((area.w + gap) / (s + gap));
+        if (cols < 1) continue;
+        const rows = Math.ceil(total / cols);
+        const totalH = rows * s + Math.max(0, rows - 1) * gap;
+        if (totalH <= area.h) { best = { cell: s, cols, rows, gap }; break; }
+      }
+
+      const { cell, cols, rows, gap } = best;
+      const step = cell + gap;
+      const gridW = cols * cell + (cols - 1) * gap;
+      const gridH = rows * cell + (rows - 1) * gap;
+      const ox = area.x + (area.w - gridW) / 2;
+      const oy = area.y + (area.h - gridH) / 2;
+
+      const fillRange = (color, from, to) => {
+        if (to <= from) return;
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        for (let i = from; i < to; i++) {
+          const col = i % cols;
+          const row = (i / cols) | 0;
+          ctx.rect(ox + col * step, oy + row * step, cell, cell);
+        }
+        ctx.fill();
+      };
+
+      if (trackedStart > 0) fillRange(C.past, 0, trackedStart);
+      if (tracked > 0) fillRange(C.tracked, trackedStart, past);
+      if (assetLit > 0) fillRange(C.asset, past, assetEnd);
+      if (incomeLit > 0) fillRange(C.gold, assetEnd, incomeEnd);
+      fillRange(C.unlit, incomeEnd, total);
+
+      if (litCount > 0 && incomeEnd > past) {
+        const lastCol = Math.min(incomeEnd - 1, total - 1) % cols;
+        const lastRow = (Math.min(incomeEnd - 1, total - 1) / cols) | 0;
+        const firstRow = (past / cols) | 0;
+        const gy1 = oy + firstRow * step;
+        const gy2 = oy + lastRow * step + cell;
+        const g = ctx.createLinearGradient(0, gy1, 0, gy2);
+        g.addColorStop(0, 'rgba(255, 209, 102, 0.04)');
+        g.addColorStop(1, 'rgba(255, 209, 102, 0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(ox - 8, gy1 - 8, gridW + 16, gy2 - gy1 + 16);
+      }
+
+      const todayIdx = past;
+      if (todayIdx < total) {
+        const tc = todayIdx % cols;
+        const tr = (todayIdx / cols) | 0;
+        const tx = ox + tc * step + cell / 2;
+        const ty = oy + tr * step + cell / 2;
+        const haloR = cell * 4;
+        ctx.globalCompositeOperation = 'lighter';
+        const hg = ctx.createRadialGradient(tx, ty, 0, tx, ty, haloR);
+        hg.addColorStop(0, 'rgba(255, 244, 214, 0.45)');
+        hg.addColorStop(0.35, 'rgba(255, 209, 102, 0.22)');
+        hg.addColorStop(1, 'rgba(255, 139, 61, 0)');
+        ctx.fillStyle = hg;
+        ctx.fillRect(tx - haloR, ty - haloR, haloR * 2, haloR * 2);
+        ctx.globalCompositeOperation = 'source-over';
+        const s = cell * 1.05;
+        ctx.fillStyle = C.goldBloom;
+        ctx.fillRect(tx - s / 2, ty - s / 2, s, s);
+      }
+    },
+
+    drawStats(ctx, stats, W) {
+      const lit = stats.lit_count || 0;
+      const future = stats.future_cells || stats.total_cells || 0;
+      const netSaving = (stats.total_income || 0) - (stats.total_expense || 0);
+      const avg = stats.avg_daily_expense || 0;
+
+      const y1 = 1130;
+      const colX = [W * 0.2, W * 0.5, W * 0.8];
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      ctx.fillStyle = '#ffd166';
+      ctx.font = "600 56px 'JetBrains Mono', monospace";
+      const litStr = lit.toLocaleString('zh-CN');
+      ctx.fillText(litStr, colX[0], y1);
+      const m = ctx.measureText(litStr);
+      ctx.fillStyle = 'rgba(245, 241, 232, 0.55)';
+      ctx.font = "400 20px 'Noto Serif SC', serif";
+      ctx.fillText(' 天', colX[0] + m.width / 2 + 14, y1);
+
+      ctx.fillStyle = 'rgba(185, 182, 168, 0.45)';
+      ctx.font = "400 14px 'Noto Sans SC', sans-serif";
+      ctx.fillText('已点亮', colX[0], y1 + 38);
+
+      ctx.fillStyle = 'rgba(185, 182, 168, 0.3)';
+      ctx.font = "400 13px 'JetBrains Mono', monospace";
+      ctx.fillText('/ ' + future.toLocaleString('zh-CN') + ' 天', colX[0], y1 + 60);
+
+      ctx.fillStyle = '#f5f1e8';
+      ctx.font = "500 32px 'JetBrains Mono', monospace";
+      const netStr = (netSaving >= 0 ? '¥' : '-¥') + Math.abs(netSaving).toLocaleString('zh-CN', { maximumFractionDigits: 0 });
+      ctx.fillText(netStr, colX[1], y1);
+      ctx.fillStyle = 'rgba(185, 182, 168, 0.45)';
+      ctx.font = "400 14px 'Noto Sans SC', sans-serif";
+      ctx.fillText('净储蓄', colX[1], y1 + 38);
+
+      ctx.fillStyle = '#f5f1e8';
+      ctx.font = "500 32px 'JetBrains Mono', monospace";
+      ctx.fillText('¥' + avg.toLocaleString('zh-CN', { maximumFractionDigits: 0 }), colX[2], y1);
+      ctx.fillStyle = 'rgba(185, 182, 168, 0.45)';
+      ctx.font = "400 14px 'Noto Sans SC', sans-serif";
+      ctx.fillText('日均花销', colX[2], y1 + 38);
+
+      if (stats.overflow > 0) {
+        ctx.fillStyle = '#ff8b3d';
+        ctx.font = "500 15px 'Noto Sans SC', sans-serif";
+        ctx.fillText('超额 ' + stats.overflow.toLocaleString('zh-CN') + ' 天', W / 2, y1 + 85);
+      }
+
+      const barY = 1310;
+      const barX = 160;
+      const barW = W - 320;
+      const barH = 6;
+      ctx.fillStyle = 'rgba(42, 42, 58, 0.5)';
+      this._roundRect(ctx, barX, barY, barW, barH, 3);
+      ctx.fill();
+
+      if (future > 0) {
+        const assetPct = Math.min((stats.asset_lit || 0) / future, 1);
+        const incomePct = Math.min((stats.income_lit || 0) / future, 1);
+        if (assetPct > 0) {
+          ctx.fillStyle = C.asset;
+          this._roundRect(ctx, barX, barY, barW * assetPct, barH, 3);
+          ctx.fill();
+        }
+        if (incomePct > 0) {
+          ctx.fillStyle = C.gold;
+          const ix = barX + barW * assetPct;
+          const iw = barW * incomePct;
+          this._roundRect(ctx, ix, barY, iw, barH, assetPct > 0 ? 0 : 3);
+          ctx.fill();
+        }
+        const pct = Math.min(lit / future * 100, 100);
+        ctx.textAlign = 'right';
+        ctx.fillStyle = 'rgba(255, 209, 102, 0.45)';
+        ctx.font = "500 13px 'JetBrains Mono', monospace";
+        ctx.fillText(pct.toFixed(1) + '%', barX + barW, barY + 28);
+      }
+    },
+
+    drawWatermark(ctx, W, H) {
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = 'rgba(245, 241, 232, 0.18)';
+      ctx.font = "500 18px 'Noto Serif SC', serif";
+      ctx.fillText('财富自由指南灯', W / 2, H - 100);
+      const now = new Date();
+      const ds = now.getFullYear() + '.' + String(now.getMonth() + 1).padStart(2, '0') + '.' + String(now.getDate()).padStart(2, '0');
+      ctx.fillStyle = 'rgba(185, 182, 168, 0.15)';
+      ctx.font = "400 13px 'JetBrains Mono', monospace";
+      ctx.fillText(ds, W / 2, H - 68);
+    },
+
+    _roundRect(ctx, x, y, w, h, r) {
+      if (w <= 0) return;
+      r = Math.min(r, w / 2, h / 2);
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.lineTo(x + w - r, y);
+      ctx.arcTo(x + w, y, x + w, y + r, r);
+      ctx.lineTo(x + w, y + h - r);
+      ctx.arcTo(x + w, y + h, x + w - r, y + h, r);
+      ctx.lineTo(x + r, y + h);
+      ctx.arcTo(x, y + h, x, y + h - r, r);
+      ctx.lineTo(x, y + r);
+      ctx.arcTo(x, y, x + r, y, r);
+      ctx.closePath();
+    },
+  };
+  window.ShareCard = ShareCard;
 
 })();

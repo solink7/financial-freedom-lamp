@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import sqlite3
 from datetime import date, datetime, timedelta
-from math import floor
+from math import ceil, floor
 from pathlib import Path
 from typing import Literal, Optional
 
@@ -54,6 +54,17 @@ def init_db():
           created_at TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_tx_date ON transactions(occurred_on);
+        CREATE TABLE IF NOT EXISTS waypoints (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          title TEXT NOT NULL,
+          target_type TEXT NOT NULL CHECK (target_type IN ('percent','amount','days')),
+          target_value REAL NOT NULL,
+          target_date TEXT DEFAULT NULL,
+          sort_order INTEGER NOT NULL DEFAULT 0,
+          achieved INTEGER NOT NULL DEFAULT 0,
+          achieved_at TEXT DEFAULT NULL,
+          created_at TEXT NOT NULL
+        );
         """)
         # migration: 添加新增列（旧库兼容）
         cols = [r[1] for r in conn.execute("PRAGMA table_info(settings)").fetchall()]
@@ -148,6 +159,19 @@ def compute_stats(conn) -> dict:
     else:
         tracked_past_cells = 0
 
+    # 自由日预测：按当前净储蓄节奏，何时买够剩余全部自由日
+    remaining_to_buy = max(future_cells - freedom_days_bought, 0)
+    if remaining_to_buy == 0 and future_cells > 0:
+        freedom_date = today.isoformat()
+        days_to_freedom = 0
+    elif income_freedom > 0 and tracking_days > 0:
+        pace = income_freedom / tracking_days  # 每个真实日买到的自由日数
+        days_to_freedom = ceil(remaining_to_buy / pace)
+        freedom_date = (today + timedelta(days=days_to_freedom)).isoformat()
+    else:
+        freedom_date = None
+        days_to_freedom = None
+
     return {
         "total_income": round(totals["income"], 2),
         "total_expense": round(totals["expense"], 2),
@@ -169,12 +193,51 @@ def compute_stats(conn) -> dict:
         "overflow": overflow,
         "first_record": first_str,
         "last_record": last_str,
+        "freedom_date": freedom_date,
+        "days_to_freedom": days_to_freedom,
     }
 
 
 def get_settings(conn) -> Optional[dict]:
     s = conn.execute("SELECT * FROM settings WHERE id = 1").fetchone()
     return dict(s) if s else None
+
+
+# ---------- Waypoints ----------
+def _wp_current(wp, stats):
+    if wp["target_type"] == "percent":
+        future = stats["future_cells"] or 0
+        return (stats["lit_count"] / future * 100) if future > 0 else 0
+    elif wp["target_type"] == "amount":
+        return stats["total_income"] - stats["total_expense"]
+    else:
+        return stats["freedom_days_bought"]
+
+
+def waypoints_with_progress(conn, stats):
+    rows = conn.execute("SELECT * FROM waypoints ORDER BY sort_order, id").fetchall()
+    result = []
+    for wp in rows:
+        current = _wp_current(wp, stats)
+        target = wp["target_value"]
+        progress = min(1.0, current / target) if target > 0 else 0
+        result.append(dict(wp) | {
+            "current_value": round(current, 2),
+            "progress": round(progress, 4),
+        })
+    return result
+
+
+def check_waypoints(conn, stats):
+    rows = conn.execute("SELECT * FROM waypoints WHERE achieved = 0 ORDER BY sort_order, id").fetchall()
+    newly = []
+    now = datetime.now().isoformat()
+    for wp in rows:
+        current = _wp_current(wp, stats)
+        if current >= wp["target_value"]:
+            conn.execute("UPDATE waypoints SET achieved = 1, achieved_at = ? WHERE id = ?", (now, wp["id"]))
+            newly.append(dict(wp) | {"achieved": 1, "achieved_at": now})
+    return newly
 
 
 # ---------- API Models ----------
@@ -196,6 +259,14 @@ class TransactionIn(BaseModel):
     note: str = ""
 
 
+class WaypointIn(BaseModel):
+    title: str = Field(..., min_length=1, max_length=60)
+    target_type: Literal["percent", "amount", "days"]
+    target_value: float = Field(..., gt=0)
+    target_date: Optional[str] = None
+    sort_order: int = 0
+
+
 # ---------- App ----------
 app = FastAPI(title="财富自由指南灯", docs_url="/api/docs")
 app.add_middleware(
@@ -215,6 +286,7 @@ def get_state():
             "settings": s,
             "stats": stats,
             "transactions": [dict(t) for t in txs],
+            "waypoints": waypoints_with_progress(conn, stats),
         }
 
 
@@ -261,6 +333,7 @@ def add_transaction(body: TransactionIn):
         )
         tx_id = cur.lastrowid
         after = compute_stats(conn)
+        newly_achieved = check_waypoints(conn, after)
         delta = after["lit_count"] - before["lit_count"]
         animation = "light_up" if delta > 0 else ("extinguish" if delta < 0 else "none")
         tx = dict(conn.execute("SELECT * FROM transactions WHERE id = ?", (tx_id,)).fetchone())
@@ -271,6 +344,7 @@ def add_transaction(body: TransactionIn):
             "lit_count_after": after["lit_count"],
             "delta": delta,
             "animation": animation,
+            "newly_achieved_waypoints": newly_achieved,
         }
 
 
@@ -290,6 +364,7 @@ def update_transaction(tx_id: int, body: TransactionIn):
             (when, body.type, body.amount, body.note, tx_id),
         )
         after = compute_stats(conn)
+        newly_achieved = check_waypoints(conn, after)
         delta = after["lit_count"] - before["lit_count"]
         animation = "light_up" if delta > 0 else ("extinguish" if delta < 0 else "none")
         tx = dict(conn.execute("SELECT * FROM transactions WHERE id = ?", (tx_id,)).fetchone())
@@ -300,6 +375,7 @@ def update_transaction(tx_id: int, body: TransactionIn):
             "lit_count_after": after["lit_count"],
             "delta": delta,
             "animation": animation,
+            "newly_achieved_waypoints": newly_achieved,
         }
 
 
@@ -311,6 +387,7 @@ def delete_transaction(tx_id: int):
         before = compute_stats(conn)
         conn.execute("DELETE FROM transactions WHERE id = ?", (tx_id,))
         after = compute_stats(conn)
+        newly_achieved = check_waypoints(conn, after)
         delta = after["lit_count"] - before["lit_count"]
         animation = "light_up" if delta > 0 else ("extinguish" if delta < 0 else "none")
         return {
@@ -320,6 +397,7 @@ def delete_transaction(tx_id: int):
             "lit_count_after": after["lit_count"],
             "delta": delta,
             "animation": animation,
+            "newly_achieved_waypoints": newly_achieved,
         }
 
 
@@ -331,6 +409,62 @@ def list_transactions(limit: int = 200, offset: int = 0):
             (limit, offset),
         ).fetchall()
         return {"transactions": [dict(r) for r in rows]}
+
+
+# ---------- Waypoints CRUD ----------
+@app.get("/api/waypoints")
+def list_waypoints():
+    with db() as conn:
+        stats = compute_stats(conn)
+        return {"waypoints": waypoints_with_progress(conn, stats)}
+
+
+@app.post("/api/waypoints")
+def create_waypoint(body: WaypointIn):
+    if body.target_date:
+        try:
+            date.fromisoformat(body.target_date)
+        except ValueError:
+            raise HTTPException(422, "invalid target_date, expected YYYY-MM-DD")
+    now = datetime.now().isoformat()
+    with db() as conn:
+        cur = conn.execute(
+            "INSERT INTO waypoints (title, target_type, target_value, target_date, sort_order, created_at) VALUES (?,?,?,?,?,?)",
+            (body.title, body.target_type, body.target_value, body.target_date, body.sort_order, now),
+        )
+        stats = compute_stats(conn)
+        newly = check_waypoints(conn, stats)
+        wp = dict(conn.execute("SELECT * FROM waypoints WHERE id = ?", (cur.lastrowid,)).fetchone())
+        return {"waypoint": wp, "newly_achieved": newly}
+
+
+@app.put("/api/waypoints/{wp_id}")
+def update_waypoint(wp_id: int, body: WaypointIn):
+    with db() as conn:
+        if not conn.execute("SELECT 1 FROM waypoints WHERE id = ?", (wp_id,)).fetchone():
+            raise HTTPException(404, "waypoint not found")
+        if body.target_date:
+            try:
+                date.fromisoformat(body.target_date)
+            except ValueError:
+                raise HTTPException(422, "invalid target_date, expected YYYY-MM-DD")
+        conn.execute(
+            "UPDATE waypoints SET title=?, target_type=?, target_value=?, target_date=?, sort_order=? WHERE id=?",
+            (body.title, body.target_type, body.target_value, body.target_date, body.sort_order, wp_id),
+        )
+        stats = compute_stats(conn)
+        newly = check_waypoints(conn, stats)
+        wp = dict(conn.execute("SELECT * FROM waypoints WHERE id = ?", (wp_id,)).fetchone())
+        return {"waypoint": wp, "newly_achieved": newly}
+
+
+@app.delete("/api/waypoints/{wp_id}")
+def delete_waypoint(wp_id: int):
+    with db() as conn:
+        if not conn.execute("SELECT 1 FROM waypoints WHERE id = ?", (wp_id,)).fetchone():
+            raise HTTPException(404, "waypoint not found")
+        conn.execute("DELETE FROM waypoints WHERE id = ?", (wp_id,))
+        return {"deleted": wp_id}
 
 
 # ---------- Static ----------

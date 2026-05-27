@@ -113,7 +113,7 @@ h1, h2, h3 { margin: 0; font-weight: 600; }
 .ledger {
   position: relative;
   display: grid;
-  grid-template-rows: auto minmax(0, auto) minmax(0, auto) minmax(0, auto) 1fr;
+  grid-template-rows: auto max-content max-content max-content max-content max-content 1fr;
   padding: 28px 26px 22px;
   gap: 22px;
   overflow-y: auto;
@@ -272,6 +272,26 @@ h1, h2, h3 { margin: 0; font-weight: 600; }
   color: var(--text-2);
 }
 
+.progress-card__countdown {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--text-3);
+  letter-spacing: 0.02em;
+}
+.progress-card__countdown.is-achieved {
+  color: var(--gold, #ffd166);
+}
+.countdown__date {
+  font-family: var(--ff-mono);
+  font-feature-settings: "tnum";
+  font-weight: 500;
+  color: var(--gold, #ffd166);
+  letter-spacing: 0.04em;
+}
+.progress-card__countdown.is-achieved .countdown__date {
+  font-weight: 600;
+}
+
 .dual-bar {
   position: relative;
   height: 6px;
@@ -343,6 +363,135 @@ h1, h2, h3 { margin: 0; font-weight: 600; }
 }
 .milestone-item.is-reached .milestone-days {
   color: var(--gold-core);
+}
+
+/* ---------- Waypoint card ---------- */
+.waypoint-card {
+  display: flex; flex-direction: column;
+  gap: 0;
+  padding: 14px 16px 12px;
+  background: var(--surface-1);
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-lg);
+}
+.waypoint-card__head {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: 10px;
+}
+.waypoint-card__head h2 {
+  font-family: var(--ff-serif);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-2);
+  margin: 0;
+}
+.waypoint-list {
+  display: flex; flex-direction: column;
+  gap: 8px;
+}
+.waypoint-empty {
+  font-size: 12px;
+  color: var(--text-4);
+  text-align: center;
+  padding: 14px 0 4px;
+}
+.waypoint-card:has(.waypoint-list:not(:empty)) .waypoint-empty { display: none; }
+.waypoint-card:has(.waypoint-list:empty) .waypoint-empty { display: block; }
+
+.waypoint-item {
+  position: relative;
+  display: flex; flex-direction: column;
+  gap: 5px;
+  padding: 10px 28px 10px 10px;
+  border-radius: var(--r-md);
+  background: rgba(255,255,255,0.02);
+  border: 1px solid var(--line-1);
+  transition: border-color 0.4s, background 0.4s;
+}
+.waypoint-item.is-reached {
+  border-color: rgba(255, 209, 102, 0.25);
+  background: rgba(255, 209, 102, 0.04);
+}
+.waypoint-item__head {
+  display: flex; align-items: baseline; justify-content: space-between;
+  gap: 8px;
+}
+.waypoint-item__title {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.waypoint-item.is-reached .waypoint-item__title {
+  color: var(--gold-bloom);
+}
+.waypoint-item__badge {
+  font-size: 10px;
+  font-family: var(--ff-mono);
+  font-feature-settings: "tnum";
+  color: var(--text-4);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.waypoint-item.is-reached .waypoint-item__badge {
+  color: var(--gold-core);
+}
+.waypoint-item__bar {
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(255,255,255,0.06);
+  overflow: hidden;
+}
+.waypoint-item__fill {
+  height: 100%;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--gold-warm), var(--gold-core));
+  transition: width 0.8s var(--ease-out);
+}
+.waypoint-item.is-reached .waypoint-item__fill {
+  box-shadow: 0 0 6px var(--gold-soft);
+}
+.waypoint-item__foot {
+  display: flex; align-items: baseline; justify-content: space-between;
+  font-size: 10px;
+  font-family: var(--ff-mono);
+  font-feature-settings: "tnum";
+  color: var(--text-4);
+}
+.waypoint-item__deadline {
+  color: var(--text-4);
+  opacity: 0.7;
+}
+.waypoint-item__del {
+  position: absolute;
+  top: 6px; right: 6px;
+  width: 20px; height: 20px;
+  border: none;
+  background: none;
+  color: var(--text-4);
+  cursor: pointer;
+  border-radius: var(--r-sm);
+  display: flex; align-items: center; justify-content: center;
+  opacity: 0;
+  transition: opacity 0.2s, color 0.2s, background 0.2s;
+  font-size: 12px;
+  line-height: 1;
+}
+.waypoint-item:hover .waypoint-item__del { opacity: 0.6; }
+.waypoint-item__del:hover {
+  opacity: 1 !important;
+  color: #ff8b8b;
+  background: rgba(255, 80, 80, 0.1);
+}
+
+.seg--compact {
+  gap: 0;
+}
+.seg--compact .seg__btn {
+  padding: 6px 12px;
+  font-size: 12px;
 }
 
 .breakdown {
@@ -808,7 +957,8 @@ input[type=number]::-webkit-outer-spin-button, input[type=number]::-webkit-inner
   color: var(--text-4);
 }
 .tx-list__items {
-  flex: 1; min-height: 0;
+  flex: 0 1 auto; min-height: 0;
+  max-height: 140px;
   margin: 0; padding: 0;
   list-style: none;
   overflow-y: auto;
@@ -1206,6 +1356,16 @@ input[type=number]::-webkit-outer-spin-button, input[type=number]::-webkit-inner
   opacity: 1;
   transform: translateY(0);
 }
+.toast--success {
+  background: rgba(12, 40, 20, 0.92);
+  border-color: rgba(102, 255, 153, 0.35);
+  color: #d1ffe8;
+}
+.toast--info {
+  background: rgba(20, 28, 40, 0.92);
+  border-color: rgba(130, 180, 255, 0.35);
+  color: #d1e4ff;
+}
 
 /* ============================================
    Ledger Manager · 账本管理面板
@@ -1254,6 +1414,13 @@ input[type=number]::-webkit-outer-spin-button, input[type=number]::-webkit-inner
 }
 .btn--sm {
   min-height: 36px; padding: 0 14px; font-size: 12px;
+}
+
+.btn--icon-text {
+  display: inline-flex; align-items: center; gap: 6px;
+}
+.btn--icon-text svg {
+  flex-shrink: 0;
 }
 
 .ledger-body {
@@ -1375,6 +1542,188 @@ input[type=number]::-webkit-outer-spin-button, input[type=number]::-webkit-inner
   }
   .stage__chrome { flex-wrap: wrap; gap: 6px; }
   .stage__legend { gap: 10px; font-size: 10.5px; }
+}
+
+/* ============================================
+   Share · 分享按钮 + 预览模态
+   ============================================ */
+.share-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 13px;
+  border-radius: var(--r-pill);
+  font-size: 12px;
+  font-family: var(--ff-sans);
+  color: var(--text-3);
+  background: transparent;
+  border: 1px solid var(--line-1);
+  cursor: pointer;
+  transition: color .2s, border-color .2s, background .2s;
+  letter-spacing: .04em;
+}
+.share-btn:hover {
+  color: var(--gold-core);
+  border-color: rgba(255, 209, 102, .25);
+  background: rgba(255, 209, 102, .06);
+}
+.share-btn.is-loading {
+  pointer-events: none;
+  opacity: .6;
+}
+.share-btn svg { flex-shrink: 0; }
+
+.modal--share {
+  width: min(520px, calc(100% - 32px));
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.share-preview {
+  position: relative;
+  padding: 0 26px 16px;
+  display: flex;
+  justify-content: center;
+  overflow-y: auto;
+}
+.share-preview img {
+  width: 100%;
+  max-width: 360px;
+  border-radius: var(--r-md);
+  box-shadow: 0 8px 40px rgba(0, 0, 0, .5);
+  display: block;
+  transition: opacity .3s var(--ease-out);
+}
+.share-preview__loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--text-3);
+  font-size: 13px;
+}
+.share-preview__loading[hidden] {
+  display: none !important;
+}
+
+/* ---------- 社交平台分享按钮 ---------- */
+.share-socials {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-right: auto;
+}
+.share-social {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid var(--line-1);
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+  transition: transform .15s, border-color .2s, background .2s;
+  padding: 0;
+}
+.share-social:hover {
+  transform: translateY(-2px);
+}
+.share-social svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+.share-social[data-platform="wechat"]:hover {
+  color: #07C160;
+  border-color: #07C160;
+  background: rgba(7, 193, 96, .08);
+}
+.share-social[data-platform="qq"]:hover {
+  color: #12B7F5;
+  border-color: #12B7F5;
+  background: rgba(18, 183, 245, .08);
+}
+.share-social[data-platform="xiaohongshu"]:hover {
+  color: #FF2442;
+  border-color: #FF2442;
+  background: rgba(255, 36, 66, .08);
+}
+
+/* waypoint celebrate overlay */
+.waypoint-celebrate {
+  position: fixed; inset: 0;
+  z-index: 190;
+  display: grid; place-items: center;
+  pointer-events: none;
+  overflow: hidden;
+}
+.waypoint-celebrate[hidden] { display: none; }
+
+.waypoint-celebrate__veil {
+  position: absolute; inset: 0;
+  background: radial-gradient(circle at center, rgba(255, 180, 60, 0.08), rgba(6, 4, 0, 0.55) 70%);
+  opacity: 0;
+  animation: wp-veil 2.5s ease-out forwards;
+}
+@keyframes wp-veil {
+  0%   { opacity: 0; }
+  20%  { opacity: 1; }
+  80%  { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+.waypoint-celebrate__inner {
+  position: relative; z-index: 1;
+  text-align: center;
+  animation: wp-rise 2.5s var(--ease-out) both;
+}
+@keyframes wp-rise {
+  0%   { opacity: 0; transform: translateY(16px) scale(0.9); filter: blur(4px); }
+  15%  { opacity: 1; transform: translateY(0)    scale(1);   filter: blur(0); }
+  75%  { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-8px); }
+}
+
+.waypoint-celebrate__icon {
+  font-size: 32px;
+  color: var(--gold-bloom);
+  text-shadow: 0 0 20px var(--gold-core), 0 0 40px rgba(255, 139, 61, 0.4);
+  margin-bottom: 12px;
+  animation: wp-icon-spin 2s ease-out;
+}
+@keyframes wp-icon-spin {
+  0%   { transform: scale(0.3) rotate(-30deg); opacity: 0; }
+  30%  { transform: scale(1.2) rotate(5deg); opacity: 1; }
+  100% { transform: scale(1)   rotate(0deg); }
+}
+
+.waypoint-celebrate__title {
+  font-family: var(--ff-serif-cn);
+  font-size: 28px;
+  color: var(--gold-bloom);
+  letter-spacing: 0.15em;
+  text-shadow: 0 0 14px var(--gold-soft);
+}
+.waypoint-celebrate__sub {
+  margin-top: 8px;
+  font-family: var(--ff-mono);
+  font-size: 11px;
+  letter-spacing: 0.5em;
+  color: rgba(255, 209, 102, 0.6);
+  text-indent: 0.5em;
+}
+
+/* waypoint card glow pulse */
+@keyframes wp-card-glow {
+  0%   { box-shadow: 0 0 0 rgba(255, 209, 102, 0); border-color: var(--line-1); }
+  20%  { box-shadow: 0 0 24px rgba(255, 209, 102, 0.3), inset 0 0 12px rgba(255, 209, 102, 0.08); border-color: var(--gold-core); }
+  100% { box-shadow: 0 0 0 rgba(255, 209, 102, 0); }
+}
+.waypoint-item.is-celebrating {
+  animation: wp-card-glow 2s var(--ease-out);
 }
 
 /* motion safety */
