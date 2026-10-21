@@ -18,7 +18,7 @@ uvicorn backend.main:app --host 127.0.0.1 --port 8766 --reload
 
 ## 架构
 
-单机本地应用，无构建步骤，无框架依赖。
+单机本地应用，无前端构建步骤。
 
 - **backend/main.py** — 整个后端：FastAPI app + SQLite 持久化 + 核心计算（`compute_stats`）+ 静态文件服务。DB schema 通过 inline migration 演进。
 - **frontend/** — 纯 vanilla JS SPA，由后端 StaticFiles 直接托管：
@@ -30,6 +30,9 @@ uvicorn backend.main:app --host 127.0.0.1 --port 8766 --reload
 ## 设计契约
 
 `设计方案.md` 是 API 接口、数学模型、动画规格的 single source of truth。变更接口或动画规格前先改该文档。
+
+- `README.md` — 项目简介、启动方式、详细文档与许可证入口。
+- `LICENSE` — AGPL-3.0 完整许可文本。
 
 ## API 端点
 
